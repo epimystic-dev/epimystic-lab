@@ -195,7 +195,7 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 | Tool           | Flag                | Top-level JSON shape                                          |
 |----------------|---------------------|---------------------------------------------------------------|
 | jsonlcheck     | (no JSON mode yet)  | - |
-| envcheck       | `--json` (or `--format json`) | NDJSON: one `{"code","line","column","message","file",...}` per line |
+| envcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.2.0+; breaking restructure from pre-0.2.0 NDJSON stream; `source` is a comma-joined string of the paths the user named; `summary` carries `total_findings`, `files_scanned`, and `by_code` keyed by `D001`/`D002`/`D003`/`E001`-`E009`/`S001`/`S002` matching envcheck's native diagnostic-code vocabulary) |
 | jwtcheck       | `--json` (or `--format json`) | JSON array of `{"rule","severity","message","key","line","col","source"}` |
 | reqcheck       | `--json` (or `--format json`) | JSON array of finding objects (`Finding.to_dict()`)           |
 | licensechain   | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.3.0+; `tool` and `version` additive, pre-0.3.0 keys retained) |
