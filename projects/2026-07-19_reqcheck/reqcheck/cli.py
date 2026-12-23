@@ -6,10 +6,10 @@ import argparse
 import json
 import os
 import sys
-from typing import Iterable, List, Sequence, TextIO
+from typing import Iterable, List, Optional, Sequence, Set, TextIO, Tuple
 
 from . import __version__
-from .model import Finding
+from .model import Finding, ParsedFile
 from .parser import parse_text
 from .rules import audit_file, audit_parsed
 
@@ -128,16 +128,32 @@ def _apply_strict(findings: List[Finding]) -> List[Finding]:
     return upgraded
 
 
-def _read_stdin_findings(include_info: bool, strict: bool) -> List[Finding]:
-    # Returns the findings for stdin; the caller handles output so that a
-    # mixed stdin + file-path invocation produces a single JSON wrapping
-    # object rather than two concatenated payloads.
-    text = sys.stdin.read()
-    pf = parse_text(text, path="<stdin>")
-    findings = audit_parsed(pf, include_info=include_info)
-    if strict:
-        findings = _apply_strict(findings)
-    return findings
+def _audit_stdin(include_info: bool) -> Tuple[ParsedFile, List[Finding]]:
+    pf = parse_text(sys.stdin.read(), path="<stdin>")
+    return pf, audit_parsed(pf, include_info=include_info)
+
+
+# A path to check, and the "file:line" of the -r line that includes it.
+_Pending = Tuple[str, Optional[str]]
+
+
+def _follow_includes(pf: ParsedFile, follow: bool, stderr: TextIO) -> List[_Pending]:
+    """The files that ``pf`` includes with -r, relative to its own folder."""
+    included: List[_Pending] = []
+    for line in pf.lines:
+        if line.kind != "include" or line.error is not None:
+            continue
+        origin = f"{pf.path}:{line.location.line}"
+        value = line.option_value or ""
+        if line.option in ("-c", "--constraint"):
+            stderr.write(
+                _visible(f"reqcheck: {origin}: constraint file not checked: {value}")
+                + "\n"
+            )
+        elif follow:
+            path = os.path.normpath(os.path.join(os.path.dirname(pf.path), value))
+            included.append((path, origin))
+    return included
 
 
 def main(argv: Sequence[str] | None = None,
@@ -187,6 +203,11 @@ def main(argv: Sequence[str] | None = None,
         action="store_true",
         help="include informational findings (REQ-A009)",
     )
+    parser.add_argument(
+        "--no-follow",
+        action="store_true",
+        help="do not check the files that are included with -r",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.json:
         args.format = "json"
@@ -195,46 +216,70 @@ def main(argv: Sequence[str] | None = None,
     sources: List[str] = []
     files_scanned = 0
     exit_code = EXIT_CLEAN
-    for path in args.paths:
-        if path == "-":
-            findings = _read_stdin_findings(args.include_info, args.strict)
-            all_findings.extend(findings)
-            sources.append("<stdin>")
-            files_scanned += 1
-            continue
-        # os.path.isdir short-circuit: on Windows, open() of a directory
-        # raises PermissionError (not IsADirectoryError), so a POSIX-only
-        # IsADirectoryError catch would leak a traceback on Windows.
-        if os.path.isdir(path):
-            stderr.write(f"reqcheck: is a directory: {path}\n")
-            exit_code = max(exit_code, EXIT_ERROR)
-            continue
+    checked: Set[str] = set()  # each file is checked once
+    # A stack: the files that a file includes come right after it.
+    pending: List[_Pending] = [(path, None) for path in reversed(args.paths)]
+
+    def fail(problem: str, path: str, origin: Optional[str], detail: str = "") -> None:
+        nonlocal exit_code
+        if origin is not None:
+            # Both come from the content of a file, so make them printable.
+            path, detail = _visible(path), f"{detail} (included at {_visible(origin)})"
+        stderr.write(f"reqcheck: {problem}: {path}{detail}\n")
+        exit_code = max(exit_code, EXIT_ERROR)
+
+    while pending:
+        path, origin = pending.pop()
         try:
-            pf, findings = audit_file(path, include_info=args.include_info)
+            if path == "-" and origin is None:
+                pf, findings = _audit_stdin(args.include_info)
+            else:
+                key = os.path.normcase(os.path.realpath(path))
+                if key in checked:
+                    if origin is None:
+                        sources.append(path)
+                    continue
+                # os.path.isdir short-circuit: on Windows, open() of a
+                # directory raises PermissionError (not IsADirectoryError), so
+                # a POSIX-only IsADirectoryError catch would leak a traceback
+                # on Windows.
+                if os.path.isdir(path):
+                    fail("is a directory", path, origin)
+                    continue
+                # A -r line must not make the check read an endless device.
+                if origin is not None and os.path.exists(path) and not os.path.isfile(path):
+                    fail("not a regular file", path, origin)
+                    continue
+                pf, findings = audit_file(path, include_info=args.include_info)
+                checked.add(key)
         except FileNotFoundError:
-            stderr.write(f"reqcheck: no such file: {path}\n")
-            exit_code = max(exit_code, EXIT_ERROR)
+            fail("no such file", path, origin)
             continue
         except IsADirectoryError:
-            stderr.write(f"reqcheck: is a directory: {path}\n")
-            exit_code = max(exit_code, EXIT_ERROR)
+            fail("is a directory", path, origin)
             continue
         except PermissionError:
-            stderr.write(f"reqcheck: permission denied: {path}\n")
-            exit_code = max(exit_code, EXIT_ERROR)
+            fail("permission denied", path, origin)
             continue
         except UnicodeDecodeError as e:
-            stderr.write(
-                f"reqcheck: not valid UTF-8: {path} "
-                f"(byte {e.start}: {e.reason})\n"
+            fail(
+                f"not valid {e.encoding.upper()}", path, origin,
+                f" (byte {e.start}: {e.reason})",
             )
-            exit_code = max(exit_code, EXIT_ERROR)
+            continue
+        except (OSError, ValueError) as e:
+            # A -r line can hold any text, also one that is no possible path.
+            if origin is None:
+                raise
+            fail("cannot read", path, origin, f" ({type(e).__name__})")
             continue
         if args.strict:
             findings = _apply_strict(findings)
         all_findings.extend(findings)
-        sources.append(path)
+        if origin is None:
+            sources.append(pf.path)
         files_scanned += 1
+        pending.extend(reversed(_follow_includes(pf, not args.no_follow, stderr)))
 
     source_str = ",".join(sources)
     if args.format == "json":

@@ -23,9 +23,11 @@ class Line:
       - 'comment'      : starts with '#' after optional leading whitespace
       - 'requirement'  : PEP 508 / pip requirement (may be VCS or URL form)
       - 'option'       : pip option line (--index-url, --require-hashes, etc.)
+      - 'direct'       : archive or folder given by URL or path alone
       - 'include'      : -r/-c include or constraint reference
       - 'editable'     : -e/--editable line (may resolve to url or local path)
-      - 'invalid'      : parse error; message set
+      - 'conflict'     : merge conflict marker
+      - 'invalid'      : parse error; error set
     """
 
     kind: str
@@ -39,13 +41,14 @@ class Line:
     url: Optional[str] = None
     vcs: Optional[str] = None            # 'git', 'hg', 'svn', 'bzr'
     vcs_ref: Optional[str] = None        # value after '@' before '#'
+    direct_type: Optional[str] = None    # 'archive' or 'folder', for a url that is not VCS
     markers: Optional[str] = None
     hashes: List[str] = field(default_factory=list)   # e.g. ['sha256:abcd...']
     editable: bool = False
     # option fields
     option: Optional[str] = None
     option_value: Optional[str] = None
-    # error fields
+    # why the line, or part of it, cannot be checked
     error: Optional[str] = None
 
     def is_requirement_like(self) -> bool:

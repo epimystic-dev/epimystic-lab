@@ -2,7 +2,9 @@
 
 import unittest
 
-from reqcheck.parser import parse_text
+from reqcheck.parser import decode_bytes, parse_text
+
+HASH = "a" * 64
 
 
 class BlanksAndCommentsTests(unittest.TestCase):
@@ -220,6 +222,185 @@ class InvalidSyntaxTests(unittest.TestCase):
         pf = parse_text("foo==1.0 garbage\n")
         # 'garbage' after a valid spec should trip trailing-tokens error
         self.assertEqual(pf.lines[0].kind, "invalid")
+
+
+class ContinuedLineTests(unittest.TestCase):
+    def _lines(self, text):
+        return [
+            (line.kind, line.name, line.location.line)
+            for line in parse_text(text).lines
+        ]
+
+    def test_joined_line_is_located_at_its_first_physical_line(self):
+        text = "foo==1.0 \\\n    --hash=sha256:" + HASH + "\nbar==2.0\n"
+        self.assertEqual(
+            self._lines(text), [("requirement", "foo", 1), ("requirement", "bar", 3)]
+        )
+        self.assertEqual(parse_text(text).lines[0].hashes, ["sha256:" + HASH])
+
+    def test_several_hashes_and_crlf(self):
+        text = (
+            "foo==1.0 \\\r\n    --hash=sha256:" + HASH + " \\\r\n"
+            "    --hash=sha256:" + "b" * 64 + "\r\n"
+        )
+        lines = parse_text(text).lines
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines[0].hashes), 2)
+
+    def test_comment_line_ends_the_continuation(self):
+        self.assertEqual(
+            self._lines("foo==1.0 \\\n# note \\\nbar==2.0\n"),
+            [("requirement", "foo", 1), ("requirement", "bar", 3)],
+        )
+
+    def test_backslash_on_the_last_line(self):
+        self.assertEqual(self._lines("foo==1.0 \\"), [("requirement", "foo", 1)])
+
+
+class PipFormTests(unittest.TestCase):
+    """The forms that pip accepts, as listed in the README."""
+
+    def _one(self, text):
+        lines = parse_text(text + "\n").lines
+        self.assertEqual(len(lines), 1, lines)
+        return lines[0]
+
+    def test_version_in_parentheses(self):
+        for text in ("requests (>=2.0)", "requests(>=2.0)", "requests [socks] ( >=2.0 )"):
+            line = self._one(text)
+            self.assertEqual((line.kind, line.name), ("requirement", "requests"), text)
+            self.assertEqual(line.version_specs, [">=2.0"], text)
+
+    def test_options_after_the_version(self):
+        for text in (
+            'requests==2.32.3 --config-settings="a=b"',
+            "requests==2.32.3 --config-settings a=b --hash=sha256:" + HASH,
+            "requests==2.32.3 --hash sha256:" + HASH,
+        ):
+            line = self._one(text)
+            self.assertEqual((line.kind, line.name), ("requirement", "requests"), text)
+            self.assertEqual(line.version_specs, ["==2.32.3"], text)
+            self.assertEqual(line.hashes, ["sha256:" + HASH] if "--hash" in text else [])
+
+    def test_hash_text_inside_a_url_is_not_a_hash_option(self):
+        line = self._one("foo @ http://example.invalid/foo-1.0.zip?--hash=sha256:aa")
+        self.assertEqual(line.hashes, [])
+
+    def test_direct_reference_without_spaces(self):
+        line = self._one("foo@https://example.invalid/foo-1.0.tar.gz")
+        self.assertEqual((line.kind, line.name), ("requirement", "foo"))
+        self.assertEqual(line.url, "https://example.invalid/foo-1.0.tar.gz")
+        self.assertEqual(line.direct_type, "archive")
+
+    def test_direct_archives(self):
+        for text in (
+            "https://example.invalid/foo-1.0.tar.gz",
+            "HTTPS://example.invalid/foo-1.0.tar.gz",
+            "https://example.invalid/a;b/foo-1.0.zip?x=1 ; python_version > '3'",
+            "file:///opt/foo-1.0-py3-none-any.whl",
+            "wheels/foo-1.0-py3-none-any.whl",
+            "wheels\\foo-1.0-py3-none-any.whl",
+            "foo-1.0-py3-none-any.whl[dev]",
+            "foo-1.0.tar.gz",
+            "./foo-1.0.tar.lzma",
+            "https://example.invalid/download?id=3#egg=foo",
+        ):
+            line = self._one(text)
+            self.assertEqual(
+                (line.kind, line.direct_type, line.name), ("direct", "archive", "foo"), text
+            )
+
+    def test_every_archive_extension(self):
+        for ext in (
+            ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tar.xz",
+            ".txz", ".tlz", ".tar.lz", ".tar.lzma",
+        ):
+            line = self._one("my-pkg-1.0" + ext)
+            self.assertEqual((line.direct_type, line.name), ("archive", "my-pkg"), ext)
+
+    def test_archive_without_a_version_has_no_name(self):
+        self.assertIsNone(self._one("https://example.invalid/archive/main.zip").name)
+
+    def test_folders(self):
+        for text in (
+            ".", ".[dev]", "..", "./vendor/pkg", "./vendor/pkg[dev]", "vendor/pkg",
+            ".\\vendor\\pkg", "file:///opt/pkg",
+        ):
+            line = self._one(text)
+            self.assertEqual((line.kind, line.direct_type), ("direct", "folder"), text)
+
+    def test_url_fragment_hash_counts_as_a_hash(self):
+        for alg in ("sha256", "sha384", "sha512"):
+            line = self._one("https://example.invalid/foo-1.0.zip#egg=foo&" + alg + "=aa")
+            self.assertEqual(line.hashes, [alg + ":aa"])
+        self.assertEqual(self._one("https://example.invalid/foo-1.0.zip#md5=aa").hashes, [])
+
+    def test_url_fragment_hash_does_not_switch_on_hash_checking(self):
+        pf = parse_text("https://example.invalid/foo-1.0.zip#sha256=aa\n")
+        self.assertFalse(pf.any_hash_line)
+
+    def test_short_option_with_attached_value(self):
+        line = self._one("-rother.txt")
+        self.assertEqual((line.kind, line.option, line.option_value), ("include", "-r", "other.txt"))
+        line = self._one("-ihttps://example.invalid/simple")
+        self.assertEqual((line.option, line.option_value), ("-i", "https://example.invalid/simple"))
+
+    def test_equals_sign_in_an_option_value(self):
+        line = self._one("--index-url https://example.invalid/simple?a=b")
+        self.assertEqual(line.option, "--index-url")
+        self.assertEqual(line.option_value, "https://example.invalid/simple?a=b")
+
+    def test_several_options_on_one_line(self):
+        lines = parse_text("-i https://example.invalid/simple --trusted-host h\n").lines
+        self.assertEqual([line.option for line in lines], ["-i", "--trusted-host"])
+
+    def test_lines_that_pip_rejects_stay_invalid(self):
+        for text in (
+            "requests==2.32.3 --global-option=x",
+            "requests==2.32.3 --hash=sha256:xyz",
+            "foo bar @ https://example.invalid/foo-1.0.zip",
+            "foo @ https://example.invalid/foo-1.0.zip junk",
+            "--no-such-option",
+            "--index-url",
+            "foo=1.0",
+        ):
+            line = self._one(text)
+            self.assertEqual(line.kind, "invalid", text)
+            self.assertTrue(line.error, text)
+
+    def test_long_lines_are_read_in_linear_time(self):
+        # Quadratic matching would need minutes for these.
+        n = 200000
+        for text in ("foo" + " " * n + "x", "[" * n, "./" + "[" * n + "]", "=" * n):
+            parse_text(text)
+
+
+class ConflictMarkerTests(unittest.TestCase):
+    def _kinds(self, text):
+        return [line.kind for line in parse_text(text).lines]
+
+    def test_markers(self):
+        for text in ("<<<<<<< HEAD", "<<<<<<<", ">>>>>>> x", "||||||| base", "======="):
+            self.assertEqual(self._kinds(text + "\n"), ["conflict"], text)
+
+    def test_near_misses(self):
+        for text in ("<<<<<<<HEAD", "<<<<<<<< x", "======", "========", "======= x", "# ======="):
+            self.assertNotIn("conflict", self._kinds(text + "\n"), text)
+
+    def test_marker_inside_a_continued_line(self):
+        pf = parse_text("foo==1.0 \\\n<<<<<<< HEAD\n    --hash=sha256:aa\n")
+        self.assertEqual([line.kind for line in pf.lines], ["requirement", "conflict"])
+        self.assertEqual([line.location.line for line in pf.lines], [1, 2])
+        self.assertEqual(pf.lines[0].hashes, ["sha256:aa"])
+
+
+class DecodeTests(unittest.TestCase):
+    def test_byte_order_marks(self):
+        for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-32"):
+            self.assertEqual(decode_bytes("foo==1.0\n".encode(encoding)), "foo==1.0\n")
+        for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+            data = (chr(0xFEFF) + "foo==1.0\n").encode(encoding)
+            self.assertEqual(decode_bytes(data), "foo==1.0\n", encoding)
 
 
 if __name__ == "__main__":

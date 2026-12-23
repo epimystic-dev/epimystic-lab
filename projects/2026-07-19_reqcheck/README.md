@@ -8,8 +8,10 @@ pre-install risks that `pip install` itself does not: unpinned versions,
 mixed hash discipline, typosquat-shape package names, duplicate
 declarations, `--trusted-host` (TLS-verification bypass), VCS URLs whose
 ref is not a commit SHA, non-ASCII characters in package names
-(homograph shape), and editable local installs that look like
-committed-by-accident dev conveniences.
+(homograph shape), local installs that look like committed-by-accident
+dev conveniences, downloads over plain `http://`, direct archives without
+a hash, additional package indexes, and unresolved merge conflicts. A
+line that it cannot check is reported too, never skipped in silence.
 
 It runs entirely offline. There are no network calls, ever - the
 typosquat check compares against a small curated static snapshot of
@@ -56,12 +58,58 @@ Requires Python 3.8+. No third-party dependencies.
 | REQ-A007   | warn     | Non-ASCII character in the identifier portion of the name (homograph shape).                                 |
 | REQ-A008   | warn     | Editable local install (`-e ./path` or `-e file:...`); likely dev-only, easy to commit by accident.          |
 | REQ-A009   | info     | Custom package index configured (`--index-url` / `--extra-index-url`); requires `--include-info` to surface. |
+| REQ-A010   | error    | Unresolved merge conflict marker (seven `<`, `>`, `\|` or `=`).                                              |
+| REQ-A011   | error    | Archive or repository fetched over an unencrypted connection (`http://`, `git+http://`, ...) without a hash. |
+| REQ-A012   | warn     | Direct archive (`https://`, `file:` or a path) without a hash. Silent where REQ-A002 fires on the line.      |
+| REQ-A013   | warn     | `--extra-index-url` present: a public package can replace an internal one of the same name.                  |
+| REQ-A014   | warn     | Line that cannot be checked: not understood, a remote `-r`, or content from a variable such as `${PKG_URL}`. |
+| REQ-A015   | warn     | Local folder without `-e` (`.`, `./vendor/pkg`).                                                             |
+| REQ-A016   | warn     | Package index or link page over `http://` (`-i`, `--extra-index-url`, `-f`); pip ignores it unless trusted.  |
 
 Exit codes:
 
 - `0` - no findings
 - `1` - warnings only (or info if `--include-info`)
-- `2` - at least one error (or any finding under `--strict`)
+- `2` - at least one error (or any warning under `--strict`), or a file
+  that cannot be read
+
+## What is read
+
+- **Continued lines.** Lines that end in a backslash are joined as pip
+  joins them, so the output of `pip-compile --generate-hashes` is read in
+  full. A finding points at the first physical line.
+- **The forms that pip accepts.** Versions in parentheses
+  (`requests (>=2.0)`), `--hash` and `--config-settings` after a version,
+  `name @ url` with or without the spaces, archives given by URL or path,
+  and local folders. For an archive the package name comes from `#egg=` or
+  from the file name, so REQ-A003 and REQ-A004 apply to it as well.
+- **Hashes** as `--hash=alg:hex`, or as a `#sha256=`, `#sha384=` or
+  `#sha512=` fragment of an archive URL.
+- **Included files.** `-r FILE` is read relative to the including file and
+  checked too, each file once, with its own path in the findings (for
+  standard input: relative to the current folder). An included file that is
+  missing or unreadable is an error with exit code `2`. Use `--no-follow`
+  if you name every file on the command line, or if you check files from a
+  stranger: a `-r` line can point anywhere on your disk, and REQ-A014
+  quotes lines that it does not understand.
+- **Not read:** constraint files (`-c FILE`; stderr says so) and remote
+  includes (`-r https://...`; REQ-A014).
+- **Encodings.** UTF-8, and UTF-16 or UTF-32 with a byte-order mark, as
+  written by `pip freeze > requirements.txt` in Windows PowerShell 5.1.
+
+### Changed in 0.4.0
+
+Files that used to pass can now fail, on purpose:
+
+- Requirements with a trailing backslash were skipped; all rules now apply
+  to them. The same holds for files that are included with `-r`.
+- An additional index (`--extra-index-url`) is a warning (REQ-A013), so the
+  exit code is `1`. Before, it was only a hidden INFO finding.
+- Direct downloads, local folders, `http://` indexes, merge markers and
+  lines that are not understood are reported (REQ-A010 to REQ-A016).
+- An archive such as `foo-1.0.tar.gz` is no longer taken for a package of
+  that name: REQ-A012 replaces REQ-A001 on such a line.
+- REQ-A001 to REQ-A009 and the meaning of the exit codes are unchanged.
 
 ## Example
 
@@ -124,9 +172,8 @@ Print the tool version (for CI-side version logging):
   against a package outside the snapshot will not be flagged. False
   positives against unfamiliar-but-legitimate packages are avoided by
   a `KNOWN_LEGITIMATE` exclusion list plus a minimum-name-length gate.
-- **Backslash line continuation is not supported.** pip supports
-  `\`-continued lines; `reqcheck` treats each physical line
-  independently. A continuation line will usually parse as `invalid`.
+- **Every file is judged on its own.** REQ-A002 and REQ-A004 do not
+  compare a file with the files that it includes.
 - **Hash algorithm is not validated.** REQ-A002 checks whether a
   `--hash=alg:hex` fragment is present, not whether `alg` is one of
   pip's supported algorithms.
@@ -143,13 +190,14 @@ The Python API is intentionally small:
 
     from reqcheck import parse_text, audit_parsed, audit_file, Finding
 
-`parse_text(text, path=...) -> ParsedFile` - line-oriented parser.
+`parse_text(text, path=...) -> ParsedFile` - line-oriented parser. A line
+with several options yields one `Line` for each of them.
 
 `audit_parsed(pf, include_info=False) -> list[Finding]` - apply the
 rules to a `ParsedFile`.
 
 `audit_file(path, include_info=False) -> (ParsedFile, list[Finding])`
- - read + parse + audit a file on disk.
+ - read + parse + audit a file on disk. Only the command line follows `-r`.
 
 Each `Finding` has `rule`, `severity`, `message`, `location`, `file`,
 `name`, `suggestion`, and a `to_dict()` for JSON-friendly output.
@@ -158,7 +206,7 @@ Each `Finding` has `rule`, `severity`, `message`, `location`, `file`,
 
     python -m unittest discover -s tests
 
-87 tests across parser, rules, typosquat, and CLI.
+163 tests across parser, rules, typosquat, and CLI.
 
 ## License
 

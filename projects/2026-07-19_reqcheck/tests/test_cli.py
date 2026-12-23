@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -173,6 +174,117 @@ class HostileInputTests(unittest.TestCase):
         self.assertIn("not valid UTF-8", err.getvalue())
 
 
+class ByteOrderMarkTests(unittest.TestCase):
+    def test_utf16_and_utf32_files_are_read(self):
+        # `pip freeze > requirements.txt` in Windows PowerShell 5.1 is UTF-16.
+        for encoding in ("utf-16", "utf-32"):
+            fd, path = tempfile.mkstemp(suffix=".txt")
+            with os.fdopen(fd, "wb") as fh:
+                fh.write("requsts==1.0\r\n".encode(encoding))
+            self.addCleanup(os.unlink, path)
+            out = io.StringIO()
+            code = main([path], stdout=out, stderr=io.StringIO())
+            self.assertEqual(code, EXIT_WARN, encoding)
+            self.assertIn(":1: WARN REQ-A003", out.getvalue())
+
+    def test_damaged_utf16_file_is_reported(self):
+        fd, path = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write("foo==1.0\n".encode("utf-16")[:-1])
+        self.addCleanup(os.unlink, path)
+        err = io.StringIO()
+        self.assertEqual(main([path], stdout=io.StringIO(), stderr=err), EXIT_ERROR)
+        self.assertIn("not valid UTF-16", err.getvalue())
+
+
+class IncludeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="rqc_inc_")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+    def _write(self, name, text):
+        path = os.path.join(self.root, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        return path
+
+    def _run(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        code = main(["--json"] + list(args), stdout=out, stderr=err)
+        payload = json.loads(out.getvalue())
+        found = [(f["rule"], f["file"], f["line"]) for f in payload["findings"]]
+        return code, found, payload, err.getvalue()
+
+    def test_included_file_is_checked_under_its_own_path(self):
+        base = self._write("base.txt", "requsts==1.0\n")
+        dev = self._write("dev.txt", "-r base.txt\n")
+        code, found, payload, _ = self._run(dev)
+        self.assertEqual(code, EXIT_WARN)
+        self.assertEqual(found, [("REQ-A003", base, 1)])
+        self.assertEqual(payload["source"], dev)
+        self.assertEqual(payload["summary"]["files_scanned"], 2)
+
+    def test_nested_includes_are_relative_to_the_including_file(self):
+        self._write("base.txt", "foo==1.0\n")
+        leaf = self._write("sub/leaf.txt", "bar>=1.0\n")
+        self._write("sub/mid.txt", "-rleaf.txt\n--requirement=../base.txt\n")
+        top = self._write("top.txt", "-r sub/mid.txt\n")
+        code, found, payload, _ = self._run(top)
+        self.assertEqual((code, found), (EXIT_WARN, [("REQ-A001", leaf, 1)]))
+        self.assertEqual(payload["summary"]["files_scanned"], 4)
+
+    def test_circular_include_ends_and_each_file_is_checked_once(self):
+        a = self._write("a.txt", "-r b.txt\nfoo>=1.0\n")
+        b = self._write("b.txt", "-r a.txt\nbar>=1.0\n")
+        for args in ([a], [a, b]):
+            code, found, payload, _ = self._run(*args)
+            self.assertEqual(code, EXIT_WARN)
+            self.assertEqual(found, [("REQ-A001", a, 2), ("REQ-A001", b, 2)])
+            self.assertEqual(payload["source"], ",".join(args))
+            self.assertEqual(payload["summary"]["files_scanned"], 2)
+
+    def test_missing_include_is_an_error_that_names_the_line(self):
+        dev = self._write("dev.txt", "foo==1.0\n-r gone.txt\n")
+        code, found, _, err = self._run(dev)
+        self.assertEqual((code, found), (EXIT_ERROR, []))
+        self.assertIn("no such file: " + os.path.join(self.root, "gone.txt"), err)
+        self.assertIn("(included at " + dev + ":2)", err)
+
+    def test_include_that_is_no_possible_path_is_an_error(self):
+        dev = self._write("dev.txt", "-r a" + chr(0) + "b.txt\n-r .\n")
+        code, _, _, err = self._run(dev)
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn("<U+0000>", err)
+        self.assertIn("is a directory", err)
+
+    @unittest.skipUnless(os.path.exists("/dev/null"), "needs a device file")
+    def test_include_of_a_device_is_an_error(self):
+        dev = self._write("dev.txt", "-r /dev/null\n")
+        code, _, _, err = self._run(dev)
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn("not a regular file: /dev/null", err)
+
+    def test_no_follow(self):
+        self._write("base.txt", "requsts==1.0\n")
+        dev = self._write("dev.txt", "-r base.txt\n-r gone.txt\n")
+        code, found, payload, _ = self._run("--no-follow", dev)
+        self.assertEqual((code, found), (EXIT_CLEAN, []))
+        self.assertEqual(payload["summary"]["files_scanned"], 1)
+
+    def test_constraint_file_is_not_checked_and_stderr_says_so(self):
+        self._write("limits.txt", "requsts>=1.0\n")
+        dev = self._write("dev.txt", "foo==1.0\n-c limits.txt\n")
+        code, found, _, err = self._run(dev)
+        self.assertEqual((code, found), (EXIT_CLEAN, []))
+        self.assertIn(dev + ":2: constraint file not checked: limits.txt", err)
+
+    def test_remote_include_is_reported(self):
+        dev = self._write("dev.txt", "-r https://example.invalid/base.txt\n")
+        code, found, _, _ = self._run(dev)
+        self.assertEqual((code, found), (EXIT_WARN, [("REQ-A014", dev, 1)]))
+
+
 class ExampleFileTests(unittest.TestCase):
     """The example fixtures under examples/ are documented in README; make
     sure they behave the way the README claims."""
@@ -196,6 +308,19 @@ class ExampleFileTests(unittest.TestCase):
         out = io.StringIO()
         code = main([path], stdout=out, stderr=io.StringIO())
         self.assertEqual(code, EXIT_ERROR, out.getvalue())
+
+    def test_examples_bad_findings(self):
+        # The new rules of 0.4.0 add nothing to the documented output.
+        path = os.path.join(self._examples_dir(), "bad.txt")
+        out = io.StringIO()
+        main([path, "--json", "--include-info"], stdout=out, stderr=io.StringIO())
+        self.assertEqual(
+            [(f["line"], f["rule"]) for f in json.loads(out.getvalue())["findings"]],
+            [
+                (3, "REQ-A003"), (4, "REQ-A001"), (5, "REQ-A004"),
+                (6, "REQ-A005"), (7, "REQ-A006"), (8, "REQ-A008"),
+            ],
+        )
 
 
 class JsonAliasFlagTests(unittest.TestCase):

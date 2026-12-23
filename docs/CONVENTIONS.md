@@ -330,6 +330,8 @@ Present on all twenty-one linters (`jsonlcheck`, `envcheck`, `jwtcheck`, `reqche
 
 Every linter assumes UTF-8 input and reports invalid UTF-8 as a structured error
 rather than crashing. Where a tool accepts stdin, `-` is the sentinel path.
+`reqcheck` (0.4.0+) also reads files with a UTF-16 or UTF-32 byte-order mark, as pip
+does.
 `replacecheck` reads whole trees and goes further: it also reads UTF-16 and UTF-32
 with a byte-order mark, and in a text file that is not valid UTF-8 it searches the
 bytes and counts every hit against the claim. Its record has to be valid text.

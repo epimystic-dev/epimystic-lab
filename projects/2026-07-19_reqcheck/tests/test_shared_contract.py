@@ -28,6 +28,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -134,6 +135,27 @@ class SharedContractInvariants(unittest.TestCase):
             "--trusted-host line in bad.txt; instead stdout was: "
             + repr(r.stdout),
         )
+
+    def test_file_with_hashes_is_not_called_clean_unread(self):
+        # The layout of `pip-compile --generate-hashes`: every requirement
+        # line ends in a backslash. Before 0.4.0 none of them was read and
+        # the run ended in "no findings" and rc 0.
+        fd, path = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("requsts==1.0 \\\n    --hash=sha256:" + "a" * 64 + "\n")
+        self.addCleanup(os.unlink, path)
+        r = _run("--strict", path)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(":1: ERROR REQ-A003", r.stdout)
+
+    def test_missing_include_exits_two(self):
+        fd, path = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("-r reqcheck-no-such-file.txt\n")
+        self.addCleanup(os.unlink, path)
+        r = _run(path)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("no such file", r.stderr)
 
     def test_json_mode_top_level_shape(self):
         # Fourth invariant: --json emits the lab-wide wrapping object
