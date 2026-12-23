@@ -74,6 +74,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"elevatescan: path does not exist: {path}", file=sys.stderr)
         return 2
 
+    known = [r.id for r in ALL_RULES]
+    unknown = [d for d in ns.disable if d not in known]
+    if unknown:
+        print(f"elevatescan: unknown rule id(s): {', '.join(sorted(unknown))}", file=sys.stderr)
+        print(f"elevatescan: known: {', '.join(known)}", file=sys.stderr)
+        return 2
+
     globs = list(DEFAULT_GLOBS) + list(ns.glob) if ns.glob else list(DEFAULT_GLOBS)
     config = Config(
         globs=globs,

@@ -17,6 +17,8 @@ only the invocation and stdout/stderr rules below.
 
 Every linter is invokable as `python -m <tool>`, with `argparse`-style flags. The
 `--help` flag returns exit code `0`. Unknown flags return exit code `2` via argparse.
+In a linter with `--disable` or `--only`, an unknown rule id is a usage error too
+(exit code `2`): a mistyped id must not change what is checked without notice.
 
     python -m jsonlcheck --help          # rc=0
     python -m jsonlcheck --nope           # rc=2 (argparse: unrecognized arguments)
@@ -117,7 +119,9 @@ Tools split between two conventions when a finding is present:
   `nbshape`, `sarifcheck`, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`,
   `agentmemcheck`, `devcontainercheck`, `renovatelint`, `replacecheck`. The last fourteen roll findings into an explicit verdict
   (`healthy` / `needs-attention` / `unhealthy`) whose rc mapping is `0 / 1 / 2` -
-  a verdict wrapper over the same severity tiers, not a separate convention.
+  a verdict wrapper over the same severity tiers, not a separate convention. A
+  fourth verdict, `unknown`, means that nothing was checked or that something was
+  left out; it is `1` by default and `2` under `--strict`.
 - **Convention C - verdict-based.** `rc` reflects a policy verdict rather than
   finding severity: `1` = `unknown` / `conditional`, `2` = `banned` / `conflict`
   (or `unsafe`). Used by `aicontribcheck` and `skillcheck`. This convention is a
@@ -151,8 +155,8 @@ output):
 | agentmdlint    | verdict-rollup      | escalate info-only and no-file-found outcomes to nonzero   |
 | oraclecheck    | verdict-rollup      | escalate INFO findings and no-files-scanned to exit 1 / 2  |
 | elevatescan    | verdict-rollup      | INFO -> `needs-attention`; no-files -> exit 2              |
-| delegcheck     | verdict-rollup      | escalate INFO to `needs-attention`; no-files to exit 2     |
-| mcpservercheck | verdict-rollup      | escalate INFO to `needs-attention`; no-files to exit 2     |
+| delegcheck     | verdict-rollup      | escalate INFO to `needs-attention` and unparsed files to errors; no-files to exit 2 |
+| mcpservercheck | verdict-rollup      | escalate INFO to `needs-attention` and unparsed files to errors; no-files to exit 2 |
 | nbshape        | verdict-rollup      | escalate INFO to `needs-attention`; an unknown verdict exits 2 |
 | sarifcheck     | verdict-rollup      | escalate INFO to `needs-attention`; no files scanned exits 2 |
 | pjhookcheck    | verdict-rollup      | escalate INFO to `unhealthy`; no-files to exit 2           |
@@ -205,16 +209,16 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 | reqcheck       | `--json` (or `--format json`) | JSON array of finding objects (`Finding.to_dict()`)           |
 | licensechain   | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.3.0+; `tool` and `version` additive, pre-0.3.0 keys retained) |
 | aicontribcheck | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus pre-0.3.0 keys (`root`, `verdict`, `files`, `required_disclosures`, `required_attributions`, `tools_named`) (0.3.0+; `tool`, `version`, `source`, and the flat top-level `findings` list are additive; pre-0.3.0 keys retained) |
-| skillcheck     | `--json`            | JSON object: full report (`files_scanned`, `verdict`, ...)       |
+| skillcheck     | `--json`            | JSON object: full report (`files_scanned`, `verdict`, `errors`, `incomplete`, ...) |
 | agentmdlint    | `--json`            | JSON object: full report (`tool`, `version`, `root`, `files`, `findings`, `summary`, `verdict`, `exit_code`) |
-| oraclecheck    | `--json`            | JSON object: full report (`files_scanned`, `files_errored`, `findings`, `findings_total`, `findings_visible`, `verdict`, `errors`, `exit_code`) |
-| elevatescan    | `--json`            | JSON object: full report (`files_scanned`, `findings`, `findings_total`, `findings_visible`, `counts`, `verdict`, `errors`) |
-| delegcheck     | `--json`            | JSON object: full report (`files_scanned`, `verdict`, `counts`, `findings`, ...) |
-| mcpservercheck | `--json`            | JSON object: full report (`files_scanned`, `verdict`, `counts`, `findings`, ...) |
-| nbshape        | `--json`            | JSON object: full report (`tool`, `verdict`, `files_scanned`, `files_scored`, `files_unknown`, `counts`, `findings`, `errors`, `exit_code`) |
-| sarifcheck     | `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `counts`, `findings`, `errors`, `profiles`, `limits`, `notes`, `disclaimer`, `partial`) |
-| pjhookcheck    | `--json`            | JSON object: full report (`tool`, `verdict`, `files_scanned`, `findings`, `errors`) |
-| approvchainlint| `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `findings`, `summary`, `errors`) |
+| oraclecheck    | `--json`            | JSON object: full report (`files_scanned`, `files_errored`, `findings`, `findings_total`, `findings_visible`, `verdict`, `errors`, `incomplete`, `exit_code`) |
+| elevatescan    | `--json`            | JSON object: full report (`files_scanned`, `findings`, `findings_total`, `findings_visible`, `counts`, `verdict`, `errors`, `incomplete`) |
+| delegcheck     | `--json`            | JSON object: full report (`files_scanned`, `files_unparsed`, `unparsed`, `verdict`, `counts`, `findings`, `errors`, `incomplete`, ...) |
+| mcpservercheck | `--json`            | JSON object: full report (`files_scanned`, `files_unparsed`, `unparsed`, `verdict`, `counts`, `findings`, `errors`, `incomplete`, ...) |
+| nbshape        | `--json`            | JSON object: full report (`tool`, `verdict`, `files_scanned`, `files_scored`, `files_unknown`, `counts`, `findings`, `errors`, `incomplete`, `exit_code`) |
+| sarifcheck     | `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `counts`, `findings`, `errors`, `incomplete`, `profiles`, `limits`, `notes`, `disclaimer`, `partial`) |
+| pjhookcheck    | `--json`            | JSON object: full report (`tool`, `verdict`, `files_scanned`, `findings`, `errors`, `incomplete`) |
+| approvchainlint| `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `findings`, `summary`, `errors`, `incomplete`) |
 | mcptoolcheck   | `--json`            | JSON object: full report (`verdict`, `files_scanned`, `tools_scanned`, `findings`, `error`) |
 | agentmemcheck  | `--json`            | JSON object: full report (`verdict`, `files_scanned`, `entries_scanned`, `findings`, `error`) |
 | devcontainercheck | `--json`         | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `findings`, `error`) |
@@ -339,6 +343,33 @@ bytes and counts every hit against the claim. Its record has to be valid text.
 4. Structured output is on stdout; diagnostics on stderr.
 5. Tools are stdlib-only, so `pip install` is not required to run any of them from
    a clean clone.
+6. Input that was not examined is never reported as clean:
+
+| Situation | Result |
+|---|---|
+| A path named on the command line does not exist | Exit `2`, also when the other named paths are fine. `jsonlcheck` exits `1`, its code for every error. |
+| The path exists but contains no file of the right kind | Verdict `unknown`: exit `1`, or `2` with `--strict` |
+| A file cannot be opened or parsed | Listed in `errors` or as a `-000` finding; the verdict is not `healthy` or `safe` |
+| A file was read only in part, or the scan stopped at the file limit | Listed in `incomplete`, not in `errors`; `healthy` becomes `unknown`. A worse verdict stays. |
+
+The first row holds for all twenty linters and is locked by a missing-path test in
+each `tests/test_shared_contract.py`. The other rows hold for `skillcheck`,
+`oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`,
+`sarifcheck`, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
+`devcontainercheck` and `renovatelint`. Four limits:
+
+- The second row describes a run in which no path yields a file. If several paths
+  are named, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
+  `devcontainercheck` and `renovatelint` do not mention a folder without a matching
+  file beside a path that has one.
+- In a folder scan, `delegcheck` and `mcpservercheck` list a JSON file that is broken
+  or above `--max-bytes`, and does not look like a configuration of their kind as far
+  as it was read, under `unparsed`. It becomes an error under `--strict`.
+- A folder that the operating system does not let a tool list is reported by
+  `skillcheck` only; the others skip it without a message.
+- `agentmdlint` can still answer `healthy` if one of several files could not be
+  read, if a file is longer than its `--max-bytes`, or if files lie beyond its
+  `--max-files`.
 
 The finer distinctions - severity tiering in the exit code, the exact JSON shape,
 `--version` availability - are per-tool and documented above.

@@ -55,6 +55,9 @@ class ScanResult:
     files_scanned: int = 0
     findings: Tuple[Finding, ...] = field(default_factory=tuple)
     errors: Tuple[str, ...] = field(default_factory=tuple)
+    # What the run left out, for example files beyond max_files. Not an
+    # error, but the verdict cannot be healthy.
+    incomplete: Tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass

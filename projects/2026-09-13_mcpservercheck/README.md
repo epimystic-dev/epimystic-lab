@@ -41,11 +41,29 @@ started for the first time.
 
 Verdict rollup is deterministic:
 
-- No files scanned -> **unknown** (exit 1 default, exit 2 with `--strict`).
+- An error (see below) -> **unhealthy** (exit 2).
+- No files scanned, or none of them could be parsed -> **unknown** (exit 1 default, exit 2 with `--strict`).
 - Any HIGH -> **unhealthy** (exit 2).
 - Any MEDIUM, no HIGH -> **needs-attention** (exit 1).
+- Files left out at `--max-files`, no HIGH or MEDIUM -> **unknown**.
 - Only INFO -> **healthy** (exit 0) default, **needs-attention** (exit 1) with `--strict`.
 - No findings, files scanned -> **healthy** (exit 0).
+
+## Files that cannot be read
+
+The input is JSON, with or without comments and trailing commas, or JSONL. A
+file that cannot be parsed, or is larger than `--max-bytes`, is an **error** if
+
+- it was named on the command line,
+- its name contains `mcp`, or
+- its text contains one of the keys `mcpServers`, `servers`, `command`, `args`.
+
+A file that cannot be opened is always an error. Any other file that does not
+parse is probably test data or a template: it is counted in `files_unparsed`,
+listed under `unparsed` in the JSON report, and an error only with `--strict`.
+The same goes for a file above `--max-bytes` in whose first `--max-bytes` bytes
+none of these keys appears. Such a file does not change the verdict, so use
+`--strict` or a larger `--max-bytes` where that matters.
 
 ## Install
 
@@ -58,7 +76,7 @@ pip install -e .
 ```
 mcpservercheck .                  # scan cwd, text output
 mcpservercheck --json .           # deterministic JSON
-mcpservercheck --strict .         # INFO promoted, no-files exits 2
+mcpservercheck --strict .         # INFO promoted, unparsed files are errors, no-files exits 2
 mcpservercheck --include-info .   # show INFO findings inline
 mcpservercheck --disable MSC-002 --disable MSC-010 .   # per-repo overrides
 mcpservercheck --glob "*.mcp.json" .   # add extra globs
@@ -88,7 +106,7 @@ mcpservercheck examples/healthy_mcp.json               # zero findings
 python -m unittest discover -s tests
 ```
 
-205 tests: per-rule positive+negative across all ten rules with
+238 tests: per-rule positive+negative across all ten rules with
 adversarial-vs-clean discrimination, registry invariants, container-shape
 detection (`mcpServers` / `servers` / nested `mcp.servers` / bare-top-level),
 scanner (read_text UTF-8 / BOM-strip / latin-1 fallback / max-bytes cap;
@@ -134,8 +152,10 @@ sub-agent (MSC-008 - `--disable`). Test / demo configurations that pin to
 `@latest` on purpose (MSC-006 - `--disable`).
 
 **Bounds.** Per-file byte cap (default 1 MiB; `--max-bytes`), per-run file
-cap (default 1000; `--max-files`). Configs beyond those bounds are simply not
-read.
+cap (default 1000; `--max-files`). A larger file is not scanned, and files
+beyond the cap are left out; the report says so, and the verdict is not
+`healthy`. The exception is a larger file in a folder scan that does not look
+like a server configuration: it is only counted, see "Files that cannot be read".
 
 **Not a secret scanner.** MSC-003 flags a bearer literal SHAPE in an MCP env
 value. It is not a substitute for a full secret-detection pipeline (gitleaks,
@@ -179,6 +199,20 @@ subject client, or per-paper measurement code was consulted.
 **Not affiliated with or endorsed by** the papers' authors, the CVE
 reporters, the standards / research bodies cited, any MCP client, any MCP
 server, or any AI / dev-tool vendor.
+
+## Changes in 0.4.0
+
+- Comments and trailing commas are accepted. Before, a file that was not strict
+  JSON was called healthy and no rule ran.
+- A file that cannot be opened or parsed, or is larger than `--max-bytes`, is an
+  error, and an error means `unhealthy` (exit 2). Files in a folder that do not
+  look like a server configuration are only counted, in `files_unparsed`.
+- Lines of a `.jsonl` file that do not parse are errors and are named. Lines end
+  at a newline only, so U+2028 inside a string no longer cuts a record in two.
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1; exit 2 with `--strict`).
+- An unknown rule id after `--disable` is a usage error (exit 2) instead of being
+  ignored.
 
 ## License
 

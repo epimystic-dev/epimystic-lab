@@ -5,7 +5,7 @@ from typing import List
 
 from . import __version__
 from .types import Finding, ScanResult, Severity
-from .verdict import compute_verdict, counts, exit_code_for
+from .verdict import compute_verdict, counts, effective_errors, exit_code_for
 
 
 def _visible_findings(result: ScanResult, include_info: bool) -> List[Finding]:
@@ -51,7 +51,8 @@ def format_text(result: ScanResult, strict: bool = False, include_info: bool = F
             " findings_total=" + str(len(result.findings)) +
             " high=" + str(high) +
             " medium=" + str(medium) +
-            " info=" + str(info)
+            " info=" + str(info) +
+            " files_unparsed=" + str(result.files_unparsed)
         ),
         (
             "findings_visible=" + str(len(visible)) +
@@ -63,8 +64,10 @@ def format_text(result: ScanResult, strict: bool = False, include_info: bool = F
             "  " + f.severity.value + " " + f.rule_id + " " +
             f.path + ":" + str(f.line) + ":" + str(f.column) + " " + f.message
         )
-    for e in result.errors:
+    for e in effective_errors(result, strict):
         lines.append("  ERROR " + e)
+    for note in result.incomplete:
+        lines.append("  INCOMPLETE " + note)
     # Each line is one record; a newline inside a scanned path or a name
     # from the config is rendered as <U+000A> rather than forging a line.
     return "\n".join(_visible(line) for line in lines) + "\n"
@@ -128,6 +131,9 @@ def format_json(result: ScanResult, strict: bool = False, include_info: bool = F
             }
             for f in visible
         ],
-        "errors": list(result.errors),
+        "errors": list(effective_errors(result, strict)),
+        "files_unparsed": result.files_unparsed,
+        "unparsed": [path for path, _message in result.unparsed],
+        "incomplete": list(result.incomplete),
     }
     return json.dumps(payload, sort_keys=True, indent=2) + "\n"

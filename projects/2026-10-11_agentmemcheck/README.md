@@ -128,7 +128,7 @@ or `--strict` is passed.
 
 | ID       | Severity | What it flags |
 |---       |---       |---            |
-| AMC-001  | HIGH     | Hidden-character class (Plane 14 TAG `U+E0000-U+E007F`, bidi override, zero-width, mid-string BOM, C0/C1 control, private-use) inside memory content. Invisible to a human reviewer but reaches the tokenizer on retrieval. |
+| AMC-001  | HIGH     | Hidden-character class (Plane 14 TAG `U+E0000-U+E007F`, bidi override, zero-width, mid-string BOM, C0/C1 control, private-use) inside memory content. Invisible to a human reviewer but reaches the tokenizer on retrieval. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is. |
 | AMC-002  | HIGH     | Memory entry has no origin / source field. Non-malleable, origin-bound authority requires every entry to carry its origin. |
 | AMC-003  | HIGH     | External-origin content stored at elevated role. The core untrusted-input-to-trusted-memory promotion fault class. |
 | AMC-004  | HIGH     | Reasoning / rationale block containing command or tool-call shape. The FARMA (Forged Amplifying Rationale Memory Attack) shape. |
@@ -203,6 +203,16 @@ agentmemcheck: unhealthy; files=1 entries=3 findings=9
 
 The healthy sibling (`examples/healthy_memstore.json`) exits 0.
 
+## Changes in 0.3.0
+
+- Joiners inside an emoji or a word of a joining script (for example Persian or
+  Hindi), and the tags in the flags of England, Scotland and Wales, are no longer
+  reported as hidden characters by AMC-001.
+- In JSONL, lines end at a newline only. A record with U+2028 inside a string is
+  no longer cut in two and rejected as invalid.
+- An unknown rule id after `--disable` or `--only` is a usage error (exit 2)
+  instead of being ignored.
+
 ## Clean-room provenance
 
 Rules are derived from the public abstracts of the cited arXiv papers,
@@ -220,7 +230,7 @@ shape-only.
 python -m unittest discover -s tests
 ```
 
-135 tests. Positive-and-negative discrimination for every rule;
+160 tests. Positive-and-negative discrimination for every rule;
 shared package-surface contract against the lab's CONVENTIONS.md; a
 `PYTHONIOENCODING=cp1252` subprocess test that pins the no-traceback
 and `<U+XXXX>` rendering invariants against both text and JSON output.

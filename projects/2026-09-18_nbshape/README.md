@@ -83,9 +83,9 @@ Findings roll up into one verdict, and the verdict maps to the exit code:
 
 - Any HIGH -> `unhealthy` (exit 2)
 - Any MEDIUM, no HIGH -> `needs-attention` (exit 1)
-- Files were opened but none could be scored -> `unknown` (exit 1; exit 2 with `--strict`)
+- A file could not be scored, or was left out at `--max-files` -> `unknown` (exit 1; exit 2 with `--strict`)
 - INFO only -> `healthy` (exit 0), or `needs-attention` (exit 1) with `--strict`
-- No findings, at least one file scored -> `healthy` (exit 0)
+- No findings, every file scored -> `healthy` (exit 0)
 - No files found at all -> `unknown` (exit 1; exit 2 with `--strict`)
 - Path does not exist -> stderr diagnostic, exit 2
 
@@ -199,7 +199,8 @@ sitting at HIGH beside a `C:\Users\` path.
 **Bounds.** Per-file byte cap (default 64 MiB, `--max-bytes`) checked with a
 `stat` before the read, so an oversized notebook is never loaded into memory; it
 is reported as `unknown` instead. Per-run file cap (default 2000,
-`--max-files`).
+`--max-files`); if it leaves files out, `incomplete` says so and a healthy run
+becomes `unknown`.
 
 ## Test
 
@@ -207,7 +208,7 @@ is reported as `unknown` instead. Per-run file cap (default 2000,
 python -m unittest discover -s tests
 ```
 
-475 tests. Every rule has a positive fixture that fires it, a negative fixture
+486 tests. Every rule has a positive fixture that fires it, a negative fixture
 beside it that must not, and a `--disable` case. The suite covers the rule table
 and registry invariants, the magic pre-pass, the conformance gate, scanner
 discovery and byte caps, verdict precedence and the exit-code contract, both
@@ -338,6 +339,14 @@ Specifically: the rule tables and source of `pynblint`, `julynter`, `nbqa`, and
 **Not affiliated with or endorsed by** the authors of any paper cited here, the
 maintainers of any tool named here, Project Jupyter, or any hosted notebook
 service.
+
+## Changes in 0.4.0
+
+- One notebook that could not be scored makes a run without HIGH or MEDIUM
+  findings `unknown` (exit 1; exit 2 with `--strict`). Before, a broken notebook
+  beside a clean one gave `healthy` and exit 0.
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1; exit 2 with `--strict`).
 
 ## License
 

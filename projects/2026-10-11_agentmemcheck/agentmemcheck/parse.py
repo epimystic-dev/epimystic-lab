@@ -87,7 +87,9 @@ def _try_load_jsonl(content: str) -> Tuple[
 ]:
     out: List[Tuple[str, dict]] = []
     any_line = False
-    for i, raw in enumerate(content.splitlines()):
+    # Lines end at a newline only: a JSON string may contain U+2028, at
+    # which str.splitlines() would cut the record in two.
+    for i, raw in enumerate(content.split("\n")):
         line = raw.strip()
         if not line:
             continue

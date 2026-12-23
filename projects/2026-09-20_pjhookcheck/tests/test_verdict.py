@@ -71,8 +71,8 @@ class TestExitCodes(unittest.TestCase):
     def test_unhealthy_two(self):
         self.assertEqual(exit_code(Verdict.UNHEALTHY), 2)
 
-    def test_unknown_zero(self):
-        self.assertEqual(exit_code(Verdict.UNKNOWN), 0)
+    def test_unknown_one(self):
+        self.assertEqual(exit_code(Verdict.UNKNOWN), 1)
 
 
 if __name__ == "__main__":

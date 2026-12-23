@@ -37,6 +37,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .hidden import is_benign
 from .parse import coerce_command_strings
 from .types import Finding, Options, Severity
 
@@ -445,7 +446,7 @@ def _check_hidden_characters(doc, path, options):
         for idx, ch in enumerate(text):
             cp = ord(ch)
             label = _classify_hidden(cp, idx)
-            if label is None:
+            if label is None or is_benign(text, idx):
                 continue
             out.append(Finding(
                 rule_id="DC-005",

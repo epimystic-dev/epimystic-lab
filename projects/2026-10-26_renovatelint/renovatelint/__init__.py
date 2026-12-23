@@ -3,7 +3,7 @@
 Zero dependencies. Python 3.9+.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .rules import REGISTRY, Check, Rule
 from .types import Finding, Options, ScanResult, Severity, Verdict

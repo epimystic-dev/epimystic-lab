@@ -190,7 +190,7 @@ class ScanFileTests(unittest.TestCase):
             path = f.name
         try:
             fs, err = scan_file(path)
-            self.assertIsNone(err)
+            self.assertIn("invalid JSON at line 1 column 2", err)
             self.assertEqual(fs, [])
         finally:
             os.unlink(path)

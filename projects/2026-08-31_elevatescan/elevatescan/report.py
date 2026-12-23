@@ -60,6 +60,10 @@ def render_text(result: ScanResult, verdict: Verdict, config: Config) -> str:
         lines.append(f"errors: {len(result.errors)}")
         for path, msg in result.errors:
             lines.append(f"  ERR {path}: {msg}")
+    if result.incomplete:
+        lines.append(f"incomplete: {len(result.incomplete)}")
+        for note in result.incomplete:
+            lines.append(f"  {note}")
     for f in visible:
         lines.append(
             "  {sev} {rule} {path}:{line}:{col} {msg}".format(
@@ -102,6 +106,7 @@ def render_json(result: ScanResult, verdict: Verdict, config: Config, source: st
         "findings_visible": len(visible),
         "counts": counts,
         "errors": [{"path": p, "message": m} for p, m in result.errors],
+        "incomplete": list(result.incomplete),
         "findings": [
             {
                 "rule_id": f.rule_id,

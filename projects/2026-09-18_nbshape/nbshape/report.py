@@ -102,6 +102,8 @@ def format_summary(result: ScanResult, strict: bool = False, include_info: bool 
     ]
     for e in result.errors:
         lines.append("diagnostic: " + e)
+    for note in result.incomplete:
+        lines.append("incomplete: " + note)
     return "\n".join(_visible(line) for line in lines) + "\n"
 
 
@@ -157,5 +159,6 @@ def format_json(result: ScanResult, strict: bool = False, include_info: bool = F
         },
         "findings": [f.to_dict() for f in visible],
         "errors": list(result.errors),
+        "incomplete": list(result.incomplete),
     }
     return json.dumps(payload, sort_keys=True, indent=2) + "\n"

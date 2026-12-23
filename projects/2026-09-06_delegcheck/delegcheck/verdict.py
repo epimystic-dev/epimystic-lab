@@ -5,15 +5,28 @@ from typing import Tuple
 from .types import Finding, ScanResult, Severity, Verdict
 
 
+def effective_errors(result: ScanResult, strict: bool = False) -> Tuple[str, ...]:
+    """The errors of a run; under --strict unparsed files are errors too."""
+    errors = tuple(result.errors)
+    if strict:
+        errors += tuple(message for _path, message in result.unparsed)
+    return errors
+
+
 def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     """Roll up findings into a single verdict.
 
+    - Any error                 -> UNHEALTHY
     - No files scanned          -> UNKNOWN
     - Any HIGH                  -> UNHEALTHY
     - Any MEDIUM (no HIGH)      -> NEEDS_ATTENTION
+    - Scan incomplete, or no
+      file could be parsed      -> UNKNOWN
     - Only INFO (no HIGH/MED)   -> HEALTHY (default), NEEDS_ATTENTION (strict)
     - No findings + files > 0   -> HEALTHY
     """
+    if effective_errors(result, strict):
+        return Verdict.UNHEALTHY
     if result.files_scanned <= 0:
         return Verdict.UNKNOWN
     has_high = any(f.severity == Severity.HIGH for f in result.findings)
@@ -23,6 +36,8 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
         return Verdict.UNHEALTHY
     if has_medium:
         return Verdict.NEEDS_ATTENTION
+    if result.incomplete or result.files_unparsed >= result.files_scanned:
+        return Verdict.UNKNOWN
     if has_info:
         return Verdict.NEEDS_ATTENTION if strict else Verdict.HEALTHY
     return Verdict.HEALTHY

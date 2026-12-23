@@ -78,7 +78,7 @@ The exit code reflects the verdict:
 |---                |---:|---|
 | `healthy`         | 0  | No findings, or INFO only without `--strict`. |
 | `needs-attention` | 1  | Any MEDIUM, or INFO under `--strict`. |
-| `unhealthy`       | 2  | Any HIGH. |
+| `unhealthy`       | 2  | Any HIGH, which includes `DC-000`: a path that does not exist, or a file that cannot be read or parsed. |
 | `unknown`         | 1 (`2` under `--strict`) | No files scanned. |
 
 ## File shapes accepted
@@ -102,7 +102,7 @@ or `--strict` is passed.
 | DC-002   | HIGH     | Lifecycle command installs from a VCS URL (`pip install git+`, `git clone`) without an `@<40-hex-SHA>` commit pin. Mutable supply-chain source. |
 | DC-003   | HIGH     | `features` entry references an OCI image / Git URL / HTTP tarball without an `@sha256:<digest>` or `@<40-hex-git-SHA>` pin. |
 | DC-004   | HIGH     | Credential-shaped literal (JWT, AWS access key, GitHub token, PEM private-key header, bearer / api_key assignment) inlined under `containerEnv` / `remoteEnv` / `build.args` / `runArgs`. |
-| DC-005   | HIGH     | Hidden-character class (Plane 14 TAG `U+E0000-U+E007F`, bidi override, zero-width, mid-string BOM, C0/C1 control, private-use) in any string value. Invisible to a human reviewer but reaches the shell / tokenizer. |
+| DC-005   | HIGH     | Hidden-character class (Plane 14 TAG `U+E0000-U+E007F`, bidi override, zero-width, mid-string BOM, C0/C1 control, private-use) in any string value. Invisible to a human reviewer but reaches the shell / tokenizer. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is. |
 | DC-006   | MEDIUM   | `mounts` bind-mounts a sensitive host path (Docker socket, home `.ssh` / `.aws` / `.gnupg` / `.kube`, filesystem root). |
 | DC-007   | MEDIUM   | `runArgs` grants a container-escape-relevant capability (`--privileged`, `--pid=host`, `--net=host`, `--cap-add=sys_admin`, `--security-opt=seccomp=unconfined`). |
 | DC-008   | MEDIUM   | Lifecycle command writes to a shell init file (`.bashrc`, `.zshrc`, `.profile`). Persistent dotfile mutation invisible to a reader of devcontainer.json alone. |
@@ -159,6 +159,18 @@ devcontainercheck: unhealthy; files=1 findings=5
 ```
 
 The healthy sibling (`examples/healthy_devcontainer.json`) exits 0.
+
+## Changes in 0.2.0
+
+- A path that does not exist is a HIGH finding `DC-000` (exit 2), also when the
+  other paths are fine. Before, it was ignored.
+- A `/*` comment that is never closed is a parse error, `DC-000`. Before, the
+  rest of the file was dropped without a message.
+- Joiners inside an emoji or a word of a joining script (for example Persian or
+  Hindi), and the tags in the flags of England, Scotland and Wales, are no longer
+  reported as hidden characters by DC-005.
+- An unknown rule id after `--disable` or `--only` is a usage error (exit 2)
+  instead of being ignored.
 
 ## Clean-room provenance
 

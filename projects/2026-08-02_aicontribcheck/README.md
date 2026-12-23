@@ -252,7 +252,7 @@ and typical `CONTRIBUTING.md` wording in mature FOSS repositories).
 python -m unittest discover -s tests
 ```
 
-119 tests covering the pattern library, the rule engine, the rollup
+135 tests covering the pattern library, the rule engine, the rollup
 logic, the file discovery layer, the CLI contract, and end-to-end
 fixture smoke tests.
 

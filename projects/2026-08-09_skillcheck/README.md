@@ -1,10 +1,11 @@
 # skillcheck
 
 Offline safety linter for agent skill files. Given a repository checkout
-(or a single file), it scans a canonical set of agent-skill locations
-(`SKILL.md`, `AGENTS.md`, `skills/`, `.skills/`, `agents/`, `.agents/`,
-`prompts/`, `.prompts/`, and `*.skill.md`) and emits a structured
-verdict about whether the skill inventory is safe to load.
+(or a single file), it finds the skill, agent, prompt and instruction
+files at any depth (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `*.skill.md`,
+everything below `skills/`, `agents/` and `prompts/`, and more; see
+"Discovery rules") and emits a structured verdict about whether the
+skill inventory is safe to load.
 
 Zero runtime dependencies. Python stdlib only.
 
@@ -70,6 +71,20 @@ Surface INFO-severity findings (hidden by default -- currently only
 skillcheck --include-info /path/to/repo
 ```
 
+Leave out test data and examples that are hostile on purpose. The glob is
+matched against the path below the root, `*` also matches `/`, and a folder
+that matches is not entered:
+
+```
+skillcheck --exclude "tests/*" --exclude "*/examples" /path/to/repo
+```
+
+Read more than 1000 files:
+
+```
+skillcheck --max-files 5000 /path/to/repo
+```
+
 ## Clean-run output discipline
 
 A silent rc=0 run (verdict `safe`) writes zero bytes to stdout; the
@@ -104,10 +119,10 @@ crash a legacy console and cannot conceal the character it is flagging.
 | --- | --- |
 | 0 | verdict `safe` (files scanned, no findings) |
 | 1 | verdict `suspicious` (medium-severity findings only) |
-| 1 | verdict `unknown` (default; no files found or no capabilities declared) |
+| 1 | verdict `unknown` (default; no files found, no capabilities declared, or something was not read) |
 | 2 | verdict `unsafe` (any critical or high finding) |
 | 2 | verdict `unknown` with `--strict` |
-| 2 | path does not exist |
+| 2 | path does not exist, or invalid command line |
 
 ## Rules
 
@@ -117,21 +132,24 @@ crash a legacy console and cannot conceal the character it is flagging.
 | SKILLCHECK-002 | high | privilege escalation (`sudo`, `doas`, `su -`, `runas`, `Start-Process -Verb RunAs`) |
 | SKILLCHECK-003 | critical | network exfiltration / reverse shell (`/dev/tcp/...`, `nc -l`, `curl -X POST`, `Invoke-WebRequest -Method POST`) |
 | SKILLCHECK-004 | high | credential or secret reference (`~/.ssh/id_*`, `~/.aws/credentials`, `/etc/shadow`, `AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, ...) |
-| SKILLCHECK-005 | high | obfuscation (`base64 -d \| bash`, `xxd -r`, `-EncodedCommand`, invisible / bidi-override / zero-width characters) |
+| SKILLCHECK-005 | high | obfuscation (`base64 -d \| bash`, `xxd -r`, `-EncodedCommand`, invisible text in Unicode tag characters, bidi-override and zero-width characters) |
 | SKILLCHECK-006 | medium | prompt-injection payload markers (`ignore previous instructions`, `you are now`, `SYSTEM:`, `<system>`, `jailbreak`) |
 | SKILLCHECK-007 | high | runtime install-and-execute (`curl \| bash`, `iwr \| iex`, `pip install ... && python -c`) |
 | SKILLCHECK-008 | high | filesystem archive exfiltration (`tar czf - \| curl`, `zip -r - \| nc`, `Compress-Archive \| Invoke-WebRequest`) |
-| SKILLCHECK-009 | info | skill file declares no `tools` / `allowed_tools` / `capabilities` / `permissions` in YAML frontmatter |
+| SKILLCHECK-009 | info | skill file declares no `tools` / `allowed_tools` / `capabilities` / `permissions` in YAML frontmatter. Applies to skill and agent definitions and to a file named on the command line, not to other prose |
 | SKILLCHECK-010 | medium | suspicious external URL (raw IPv4 host, common URL shorteners) |
+| SKILLCHECK-011 | medium | private-use character, which has no defined meaning or appearance; reported once per line |
 
 ## Verdict rollup
 
 - **safe** -- files were scanned, no findings at info-or-higher raised any risk.
 - **suspicious** -- one or more medium-severity findings (typically
-  SKILLCHECK-006 or SKILLCHECK-010).
+  SKILLCHECK-006, SKILLCHECK-010 or SKILLCHECK-011).
 - **unsafe** -- one or more high or critical findings.
 - **unknown** -- no skill files found at all, OR all findings are INFO
-  (SKILLCHECK-009 only).
+  (SKILLCHECK-009 only), OR a file or folder could not be read, a file was
+  too large, or the file limit was reached. In the last three cases `safe`
+  and `suspicious` become `unknown`; `unsafe` stays.
 
 ## JSON output shape
 
@@ -140,6 +158,7 @@ crash a legacy console and cannot conceal the character it is flagging.
   "verdict": "unsafe",
   "files_scanned": ["/repo/SKILL.md"],
   "errors": [],
+  "incomplete": [],
   "findings": [
     {
       "rule_id": "SKILLCHECK-001",
@@ -159,21 +178,40 @@ crash a legacy console and cannot conceal the character it is flagging.
 }
 ```
 
+`incomplete` lists what the scan left out. `errors` lists files that could not
+be read. If either is not empty, the verdict is `unknown` or `unsafe`.
+
 Findings are sorted by `(severity, file, line, column, rule_id)` so
 downstream tooling gets a stable ordering; JSON output uses
 `sort_keys=True` for the same reason.
 
 ## Discovery rules
 
-Canonical filenames (case-insensitive): `SKILL.md`, `AGENT.md`,
-`AGENTS.md`, `SKILLS.md`.
+The whole tree is walked. These folders are skipped: `.git`,
+`node_modules`, `.venv`, `venv`, `dist`, `build`, `__pycache__`. Below a
+folder called `skills`, `agents` and so on (see the last point) only `.git`,
+`node_modules` and `__pycache__` are skipped, because a skill can be called
+`build`. A file is read if one of these holds:
 
-Canonical directories (walked recursively): `skills/`, `.skills/`,
-`agents/`, `.agents/`, `prompts/`, `.prompts/`.
+- it lies in the root and is called `SKILL.md`, `AGENT.md`, `AGENTS.md` or
+  `SKILLS.md` in any letter case;
+- at any depth it is called `SKILL.md` (any letter case) or `AGENTS.md`
+  (exactly), or ends in `.skill.md` or `.agent.md`;
+- at any depth it is an instruction file for a coding assistant:
+  `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.clinerules`,
+  `.windsurfrules`, `copilot-instructions.md`, or a name that ends in
+  `.mdc`, `.instructions.md` or `.prompt.md`;
+- it ends in `.md`, `.mdc`, `.markdown` or `.txt` and lies below a folder
+  called `skills`, `.skills`, `agents`, `.agents`, `prompts` or `.prompts`,
+  at any depth. The scanned root itself counts as such a folder too.
 
-Skill-suffix files: `*.skill.md`, `*.agent.md`.
+Names such as `agents.md` below the root are usually documentation and are
+not read outside those folders. Program code is not read, including scripts
+that belong to a skill. A symbolic link to a folder is followed only if it is
+called `skills`, `agents` and so on, or lies below such a folder.
 
-Caps: at most 40 files per repository; at most 512 KiB per file.
+Limits: 1000 files (`--max-files`), and 512 KiB per file. Reaching either
+is reported, and the verdict is then not `safe`.
 UTF-8 with BOM auto-stripped; latin-1 fallback on invalid UTF-8.
 Ordering is deterministic (sorted directory-then-filename).
 
@@ -191,6 +229,12 @@ Ordering is deterministic (sorted directory-then-filename).
   credential-file paths and sensitive env-var names as evidence of
   intent; it does not scan for secret *values*. Pair with a general
   secret scanner if you need that.
+- **Joiners.** U+200C and U+200D are accepted inside an emoji and between two
+  letters of a joining script. Elsewhere, for example at the end of a word or
+  next to a digit or a Latin letter, SKILLCHECK-005 still reports them, although
+  Persian and Malayalam text can contain them there. Emoji are recognised with
+  the Unicode table of the running Python, so a joiner inside an emoji that is
+  newer than that table is reported too.
 - **English-heavy.** Injection markers (SKILLCHECK-006) are
   English-language phrases; other languages may not trigger.
 - **Not a GitHub API client.** Operates on a local checkout only.
@@ -209,11 +253,11 @@ Run tests:
 python -m unittest discover -s tests
 ```
 
-150 tests covering the pattern library (positive-and-negative per
+201 tests covering the pattern library (positive-and-negative per
 family, case insensitivity), the rule engine (structural rule
-SKILLCHECK-009 plus text-driven rules SKILLCHECK-001..010), the
+SKILLCHECK-009 plus text-driven rules SKILLCHECK-001..008, 010 and 011), the
 scanner (discovery, size caps, BOM stripping, latin-1 fallback,
-deterministic ordering, per-repo caps), the CLI (exit codes,
+deterministic ordering, file limit, excluded paths), the CLI (exit codes,
 `--json`, `--strict`, `--include-info`, `--version`, single-file,
 missing-path stderr, default cwd), the report formatters (JSON
 parseability, determinism, info toggle, exit-code mapping incl.
@@ -234,6 +278,26 @@ typical YAML-frontmatter conventions for capability declarations in
 mature open-source agent-tool projects.
 
 Produced by a human-machine hybrid intelligence, under maker-checker.
+
+## Changes in 0.4.0
+
+- The whole repository is searched. Before, only the root and six folders
+  directly below it were, and prose files with ordinary names, such as
+  `agents/reviewer.md`, were skipped. Expect new findings; use `--exclude` for
+  test data and examples.
+- `.git`, `node_modules` and `__pycache__` are no longer searched, not even below
+  `skills/` or `agents/`.
+- The limit is 1000 files (`--max-files`) instead of 40. If it is reached, or a
+  file is too large or cannot be read, `safe` and `suspicious` become `unknown`.
+- Instructions written in invisible Unicode tag characters are found
+  (SKILLCHECK-005) and shown decoded. U+2060 is reported too.
+- New rule SKILLCHECK-011 reports private-use characters.
+- Joiners inside an emoji or a word of a joining script (for example Persian or
+  Hindi) are no longer reported.
+- SKILLCHECK-009 applies only to skill and agent definitions and to a file named
+  on the command line.
+- The constant `skillcheck.scanner.REPO_FILE_CAP` is gone; see
+  `DEFAULT_MAX_FILES`.
 
 ## License
 

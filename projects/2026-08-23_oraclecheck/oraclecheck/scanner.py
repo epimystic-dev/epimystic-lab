@@ -30,17 +30,18 @@ def infer_sut_module(path: str) -> Optional[str]:
     return None
 
 
-def discover_test_files(root: str, config: Config) -> List[str]:
-    """Return absolute paths of test files under `root`, respecting max_files.
+def discover_counted(root: str, config: Config) -> Tuple[List[str], int]:
+    """Return absolute paths of test files under `root`, respecting max_files,
+    and the number of files that matched.
 
     Discovery order: deterministic sort by relative path.
     A single-file path is returned unmodified as a singleton if it exists.
     """
     root_path = Path(root)
     if not root_path.exists():
-        return []
+        return [], 0
     if root_path.is_file():
-        return [str(root_path.resolve())]
+        return [str(root_path.resolve())], 1
 
     matches: List[str] = []
     for dirpath, dirnames, filenames in os.walk(root_path):
@@ -52,9 +53,12 @@ def discover_test_files(root: str, config: Config) -> List[str]:
                     matches.append(str(Path(dirpath) / fn))
                     break
     matches.sort()
-    if len(matches) > config.max_files:
-        matches = matches[: config.max_files]
-    return matches
+    return matches[: config.max_files], len(matches)
+
+
+def discover_test_files(root: str, config: Config) -> List[str]:
+    """The file list of discover_counted() without the count."""
+    return discover_counted(root, config)[0]
 
 
 def _fnmatch_ci(name: str, pat: str) -> bool:
@@ -63,8 +67,10 @@ def _fnmatch_ci(name: str, pat: str) -> bool:
     return fnmatchcase(name, pat)
 
 
-def read_source(path: str, config: Config) -> Tuple[Optional[str], Optional[str]]:
-    """Read a file to text. Returns (source, err). Enforces max_bytes."""
+def _read_capped(
+    path: str, config: Config
+) -> Tuple[Optional[str], Optional[str], bool]:
+    """Read at most max_bytes. Returns (source, err, truncated)."""
     try:
         with open(path, "rb") as f:
             raw = f.read(config.max_bytes + 1)
@@ -75,24 +81,42 @@ def read_source(path: str, config: Config) -> Tuple[Optional[str], Optional[str]
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
-        return strip_bom(text), None
+        return strip_bom(text), None, truncated
     except FileNotFoundError:
-        return None, f"file not found: {path}"
+        return None, f"file not found: {path}", False
     except PermissionError:
-        return None, f"permission denied: {path}"
+        return None, f"permission denied: {path}", False
     except OSError as e:
-        return None, f"read error: {path}: {e}"
+        return None, f"read error: {path}: {e}", False
 
 
-def scan_path(root: str, config: Config) -> List[ScanResult]:
-    """Discover and evaluate every test file under `root`. Returns per-file
-    ScanResult (with findings or error). Findings within each file are sorted.
+def read_source(path: str, config: Config) -> Tuple[Optional[str], Optional[str]]:
+    """Read a file to text. Returns (source, err). Enforces max_bytes."""
+    text, err, _truncated = _read_capped(path, config)
+    return text, err
+
+
+def scan_tree(root: str, config: Config) -> Tuple[List[ScanResult], List[str]]:
+    """Discover and evaluate every test file under `root`.
+
+    Returns the per-file ScanResult list (with findings or error, findings
+    within each file sorted) and messages about what the scan left out.
     """
-    files = discover_test_files(root, config)
+    files, matched = discover_counted(root, config)
+    incomplete: List[str] = []
+    if matched > len(files):
+        incomplete.append(
+            f"inventory truncated: scanned {len(files)} of {matched} "
+            "candidate files; raise --max-files"
+        )
     results: List[ScanResult] = []
     for f in files:
         result = ScanResult(path=f)
-        text, err = read_source(f, config)
+        text, err, truncated = _read_capped(f, config)
+        if truncated:
+            # The rest of a file can hold any number of tests, and a cut
+            # source may still parse.
+            err = f"larger than --max-bytes {config.max_bytes}; not scanned"
         if err is not None:
             result.error = err
             results.append(result)
@@ -108,7 +132,12 @@ def scan_path(root: str, config: Config) -> List[ScanResult]:
         findings = evaluate_module(module, text or "", f, per_file_cfg)
         result.findings = findings
         results.append(result)
-    return results
+    return results, incomplete
+
+
+def scan_path(root: str, config: Config) -> List[ScanResult]:
+    """The per-file results of scan_tree() without its messages."""
+    return scan_tree(root, config)[0]
 
 
 def _with_sut(config: Config, sut: Optional[str]) -> Config:

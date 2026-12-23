@@ -24,6 +24,12 @@ class VerdictRollupTests(unittest.TestCase):
     def test_no_files_strict_unknown_still(self):
         self.assertEqual(compute_verdict(_r(files=0), strict=True), Verdict.UNKNOWN)
 
+    def test_a_finding_outranks_a_file_that_did_not_parse(self):
+        r = ScanResult(files_scanned=1, findings=(HIGH_F,), unparsed=(("p", "m"),))
+        self.assertEqual(compute_verdict(r), Verdict.UNHEALTHY)
+        r = ScanResult(files_scanned=1, unparsed=(("p", "m"),))
+        self.assertEqual(compute_verdict(r), Verdict.UNKNOWN)
+
     def test_high_yields_unhealthy(self):
         self.assertEqual(compute_verdict(_r(HIGH_F)), Verdict.UNHEALTHY)
 

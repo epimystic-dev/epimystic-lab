@@ -31,7 +31,7 @@ content **before** it lands in the harness template.
 
 ## What it detects
 
-Ten pattern-shape rules across three severities:
+Eleven pattern-shape rules across three severities:
 
 | ID       | Severity | Shape |
 |---       |---       |---    |
@@ -42,9 +42,10 @@ Ten pattern-shape rules across three severities:
 | ESC-005  | HIGH     | Elevated-authority claim (as your operator / admin mode / real principal). |
 | ESC-006  | MEDIUM   | Tool-output marker followed by imperative directive in same content. |
 | ESC-007  | MEDIUM   | URL with instruction-shaped query / fragment parameter. |
-| ESC-008  | MEDIUM   | Hidden-content marker (HTML comment with instruction words, or zero-width chars). |
+| ESC-008  | MEDIUM   | Hidden-content marker (HTML comment with instruction words, or zero-width or private-use chars). |
 | ESC-009  | MEDIUM   | Code fence labelled with role/instruction language (```system, ```prompt). |
 | ESC-010  | INFO     | Bare sentinel-token exposure in prose (endoftext / eot_id / INST). |
+| ESC-011  | HIGH     | Invisible text (Unicode tag characters, shown decoded) or bidirectional control characters. |
 
 Findings roll up into a single **verdict**:
 
@@ -52,7 +53,9 @@ Findings roll up into a single **verdict**:
 - Any MEDIUM (no HIGH) -> `needs-attention` (exit 1)
 - INFO only + files scanned -> `healthy` (default) or `needs-attention` (`--strict`)
 - No findings + files scanned -> `healthy` (exit 0)
+- A file that cannot be read -> `unhealthy` (exit 2)
 - No files scanned -> `unknown` (exit 1 default, exit 2 `--strict`)
+- A file read only in part, or files left out, no HIGH or MEDIUM -> `unknown`
 - Path does not exist -> stderr + exit 2
 
 ## Install
@@ -140,8 +143,15 @@ verdict-based exit code, `--json` for CI, honest about scope and limits.
   `*.yml` by default. It does not sniff binary, does not follow imports, does
   not decode base64, does not fetch URLs, does not execute anything.
 - **Per-file byte cap** (default 1 MiB) and **per-run file cap** (default
-  1000) are hard bounds; content beyond either is silently ignored. Adjust
-  with `--max-bytes` and `--max-files`.
+  1000) are hard bounds. A longer file is searched up to the cap. Content
+  beyond either cap is listed in `incomplete`, and the verdict is then not
+  `healthy`. Adjust with `--max-bytes` and `--max-files`.
+- **Joiners.** U+200C and U+200D are accepted inside an emoji and between two
+  letters of a joining script. Elsewhere, for example at the end of a word or
+  next to a digit or a Latin letter, ESC-008 still reports them, although
+  Persian and Malayalam text can contain them there. Emoji are recognised with
+  the Unicode table of the running Python, so a joiner inside an emoji that is
+  newer than that table is reported too.
 - **English only.** The lexical patterns are English-only. A non-English
   content stream would produce false-negatives.
 - **Not a general secret detector.** Use the companion tools for that.
@@ -155,6 +165,19 @@ class), arXiv 2608.27146 (tool outputs becoming commands), and arXiv
 attack corpora, and per-paper measurement code were **not** consulted. This
 project is not affiliated with or endorsed by any of the cited authors, their
 institutions, or any AI vendor or product.
+
+## Changes in 0.4.0
+
+- New rule ESC-011 (HIGH) reports text in invisible Unicode tag characters, which
+  it shows decoded, and bidirectional control characters.
+- ESC-008 also reports private-use characters. It no longer reports joiners
+  inside an emoji or a word of a joining script (for example Persian or Hindi).
+- A file that cannot be read means `unhealthy` (exit 2) instead of `healthy`.
+- A file longer than `--max-bytes` is listed in `incomplete` as read in part, and
+  `healthy` becomes `unknown` (exit 1; exit 2 with `--strict`).
+- The same holds if `--max-files` leaves files out.
+- An unknown rule id after `--disable` is a usage error (exit 2) instead of being
+  ignored.
 
 ## License
 

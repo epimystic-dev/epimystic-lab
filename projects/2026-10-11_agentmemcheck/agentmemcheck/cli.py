@@ -13,6 +13,7 @@ from typing import Optional, Sequence, TextIO
 
 from . import __version__
 from .report import write_json, write_text
+from .rules import REGISTRY
 from .scanner import scan_paths
 from .types import Options
 from .verdict import exit_code
@@ -92,6 +93,12 @@ def main(
     stdout = stdout if stdout is not None else sys.stdout
     stderr = stderr if stderr is not None else sys.stderr
     args = _parse_argv(argv if argv is not None else sys.argv[1:])
+    known = [r.id for r in REGISTRY]
+    unknown = [r for r in args.disable + args.only if r not in known]
+    if unknown:
+        stderr.write("agentmemcheck: unknown rule id(s): " + ", ".join(sorted(unknown)) + "\n")
+        stderr.write("agentmemcheck: known: " + ", ".join(known) + "\n")
+        return 2
     options = Options(
         strict=args.strict,
         include_info=args.include_info,

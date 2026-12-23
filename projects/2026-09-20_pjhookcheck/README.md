@@ -62,8 +62,8 @@ walker matches `package.json` and `**/package.json` by default; add
 | `--disable CODE` | Turn off one rule; repeatable |
 | `--list-rules` | Print the rule registry and exit 0 |
 | `--glob PAT` | Extra glob pattern when walking directories; repeatable |
-| `--max-files N` | Upper bound on files scanned (default 5000) |
-| `--max-bytes N` | Per-file byte cap (default 5 MiB) |
+| `--max-files N` | Upper bound on files scanned (default 5000); files left out are reported |
+| `--max-bytes N` | Per-file byte cap (default 5 MiB); a larger file is an error |
 | `--version` | Print the version and exit 0 |
 
 ### Exit codes
@@ -72,7 +72,8 @@ walker matches `package.json` and `**/package.json` by default; add
 |---|---|
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, or a read/parse error |
+| 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, or a read/parse error |
 
 Findings go to **stdout**; all labels, summaries, and diagnostics go to
 **stderr**, so `python -m pjhookcheck --json p.json | jq` is safe.
@@ -136,7 +137,7 @@ defects the rules encode, not "safe."
 
     python -m unittest discover -s tests
 
-At time of writing the suite is 158 tests: types invariants, parse
+At time of writing the suite is 180 tests: types invariants, parse
 helpers, per-rule positive-plus-negative discrimination across all
 twelve rules with an adversarial-fixture-fires-every-rule global
 invariant, scanner discovery and single-file behaviour, verdict rollup
@@ -156,6 +157,16 @@ Empirical Study of Supply-Chain Defects in AI Coding-Agent
 Configurations"). No reference implementation of an install-hook linter
 was read, vendored, or mirrored. The tool is not affiliated with or
 endorsed by any package manager, registry, or research group.
+
+## Changes in 0.2.0
+
+- A path that does not exist is an error (exit 2). Before, a mistyped path or a
+  moved file gave exit 0.
+- `unknown` exits 1 instead of 0, for example for a folder without a matching
+  file. A CI job that scans such a folder on purpose has to allow exit 1.
+- A file above `--max-bytes` is an error; it is no longer cut and parsed.
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1), or `unhealthy` with `--strict`.
 
 ## License
 

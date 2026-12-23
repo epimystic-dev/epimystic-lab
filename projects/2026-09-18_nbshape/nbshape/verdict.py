@@ -3,8 +3,8 @@
 The rollup is a verdict wrapper over severity tiers - Convention B in
 epimystic-lab/docs/CONVENTIONS.md - with one addition specific to this tool:
 a file that fails the NBK-010 conformance gate is not scored at all, so a run
-in which nothing could be scored rolls up to ``unknown`` rather than to a
-severity nobody measured.
+in which a file could not be scored, or was left out, rolls up to ``unknown``
+rather than to a severity nobody measured.
 """
 
 from __future__ import annotations
@@ -22,7 +22,8 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     1. No files scanned at all           -> UNKNOWN
     2. Any HIGH finding                  -> UNHEALTHY
     3. Any MEDIUM finding                -> NEEDS_ATTENTION
-    4. Files were opened but none scored -> UNKNOWN
+    4. A file could not be scored, or was
+       left out at the file limit        -> UNKNOWN
     5. Only INFO findings                -> HEALTHY, or NEEDS_ATTENTION under --strict
     6. Otherwise                         -> HEALTHY
 
@@ -39,7 +40,7 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
         return Verdict.UNHEALTHY
     if has_medium:
         return Verdict.NEEDS_ATTENTION
-    if result.files_scored <= 0:
+    if result.files_scored <= 0 or result.files_unknown > 0 or result.incomplete:
         return Verdict.UNKNOWN
     if has_info:
         return Verdict.NEEDS_ATTENTION if strict else Verdict.HEALTHY

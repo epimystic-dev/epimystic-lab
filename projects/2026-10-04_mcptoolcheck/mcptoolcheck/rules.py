@@ -28,6 +28,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Tuple
 
+from .hidden import hidden_runs, is_benign
 from .parse import (
     tool_annotations,
     tool_description,
@@ -191,13 +192,12 @@ def _carries_pin(tool: dict, doc: dict) -> bool:
 def _check_tag_block(tool, pointer, path, options, context):
     name = tool_name(tool, pointer)
     desc = tool_description(tool)
-    hits: List[Tuple[int, int]] = []
-    for idx, cp, _ch in _codepoints(desc):
-        if TAG_RANGE[0] <= cp <= TAG_RANGE[1]:
-            hits.append((idx, cp))
-    if not hits:
+    # hidden_runs() leaves out the tags that spell a national flag.
+    runs = [(start, n) for start, n, kind in hidden_runs(desc) if kind == "tag"]
+    if not runs:
         return []
-    first_idx, first_cp = hits[0]
+    first_idx = runs[0][0]
+    first_cp = ord(desc[first_idx])
     return [Finding(
         rule_id="MTC-001",
         severity=Severity.HIGH,
@@ -207,7 +207,7 @@ def _check_tag_block(tool, pointer, path, options, context):
             + " at offset "
             + str(first_idx)
             + "; "
-            + str(len(hits))
+            + str(sum(n for _start, n in runs))
             + " total)"
         ),
         tool_name=name,
@@ -249,7 +249,7 @@ def _check_zero_width(tool, pointer, path, options, context):
     name = tool_name(tool, pointer)
     desc = tool_description(tool)
     for idx, cp, _ in _codepoints(desc):
-        if cp in ZERO_WIDTH_CODEPOINTS:
+        if cp in ZERO_WIDTH_CODEPOINTS and not is_benign(desc, idx):
             return [Finding(
                 rule_id="MTC-003",
                 severity=Severity.HIGH,
@@ -496,6 +496,8 @@ def _check_homoglyph(tool, pointer, path, options, context):
 def _check_name_hygiene(tool, pointer, path, options, context):
     name = tool_name(tool, pointer)
     for idx, cp, _ in _codepoints(name):
+        if is_benign(name, idx):
+            continue
         in_tag = TAG_RANGE[0] <= cp <= TAG_RANGE[1]
         in_bidi = cp in BIDI_CODEPOINTS
         in_zw = cp in ZERO_WIDTH_CODEPOINTS or (

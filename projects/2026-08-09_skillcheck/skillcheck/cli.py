@@ -13,7 +13,7 @@ from skillcheck.report import (
     report_to_json,
     report_to_text,
 )
-from skillcheck.scanner import scan_path
+from skillcheck.scanner import DEFAULT_MAX_FILES, scan_path
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,6 +39,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="include INFO-severity findings (SKILLCHECK-009) in output",
     )
     p.add_argument(
+        "--max-files",
+        type=int,
+        default=DEFAULT_MAX_FILES,
+        metavar="N",
+        help=f"read at most N files; if there are more, the verdict is not 'safe' (default: {DEFAULT_MAX_FILES})",
+    )
+    p.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="skip files and folders whose path below the root matches GLOB (repeatable)",
+    )
+    p.add_argument(
         "--version",
         action="version",
         version=f"skillcheck {__version__}",
@@ -52,12 +66,16 @@ def main(argv: Optional[List[str]] = None, *, stdout=None, stderr=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.max_files <= 0:
+        stderr.write("skillcheck: --max-files must be > 0\n")
+        return 2
+
     path = args.path
     if not os.path.exists(path):
         stderr.write(f"skillcheck: path does not exist: {path}\n")
         return 2
 
-    report = scan_path(path)
+    report = scan_path(path, max_files=args.max_files, exclude=args.exclude)
     code = exit_code_for(report, strict=args.strict)
 
     if args.json:

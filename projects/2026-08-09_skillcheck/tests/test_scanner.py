@@ -8,7 +8,6 @@ import unittest
 
 from skillcheck.scanner import (
     FILE_SIZE_CAP_BYTES,
-    REPO_FILE_CAP,
     discover_skill_files,
     read_skill_file,
     scan_path,
@@ -95,11 +94,11 @@ class TestDiscovery(unittest.TestCase):
         with _RepoContext({}) as root:
             self.assertEqual(discover_skill_files(root), [])
 
-    def test_repo_file_cap_enforced(self):
-        layout = {f"skills/s{i:03d}.skill.md": f"# {i}\n" for i in range(REPO_FILE_CAP + 10)}
+    def test_file_limit_enforced(self):
+        layout = {f"skills/s{i:03d}.skill.md": f"# {i}\n" for i in range(46)}
         with _RepoContext(layout) as root:
-            files = discover_skill_files(root)
-            self.assertEqual(len(files), REPO_FILE_CAP)
+            self.assertEqual(len(discover_skill_files(root)), 46)
+            self.assertEqual(len(discover_skill_files(root, max_files=40)), 40)
 
     def test_deterministic_ordering(self):
         layout = {f"skills/{ch}.skill.md": "# x\n" for ch in "gcabfed"}

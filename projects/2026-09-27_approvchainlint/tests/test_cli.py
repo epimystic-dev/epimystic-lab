@@ -128,8 +128,8 @@ class TestCliDirWalk(unittest.TestCase):
     def test_max_files_zero(self):
         self._write("settings.json", "{}")
         rc, _out, err = run_cli(["--max-files", "0", self.tmp])
-        # No files scanned -> unknown -> rc 0
-        self.assertEqual(rc, 0)
+        # No files scanned -> unknown -> rc 1
+        self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

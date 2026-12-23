@@ -54,9 +54,9 @@ server is even started for the first time.
 
 | ID | Severity | What it flags |
 |---|---|---|
-| MTC-001 | HIGH   | Tool description contains Unicode TAG block characters (U+E0000 to U+E007F). Plane 14 Tags render as nothing in approval dialogs but reach the model's tokenizer. |
+| MTC-001 | HIGH   | Tool description contains Unicode TAG block characters (U+E0000 to U+E007F). Plane 14 Tags render as nothing in approval dialogs but reach the model's tokenizer. The tags in the flags of England, Scotland and Wales are not flagged. |
 | MTC-002 | HIGH   | Tool description contains bidi override characters (U+202A to U+202E, U+2066 to U+2069). Can reorder visible text away from wire order. |
-| MTC-003 | HIGH   | Tool description contains zero-width characters (U+200B, U+200C, U+200D, U+2060) or a mid-string BOM (U+FEFF not at offset 0). Concealment surface. |
+| MTC-003 | HIGH   | Tool description contains zero-width characters (U+200B, U+200C, U+200D, U+2060) or a mid-string BOM (U+FEFF not at offset 0). Concealment surface. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is. |
 | MTC-004 | MEDIUM | Tool description contains C0 / C1 control characters (U+0000-U+001F excluding tab/newline/CR; U+007F-U+009F). Unexpected on a description surface. |
 | MTC-005 | MEDIUM | Tool description contains private-use-area characters (U+E000-U+F8FF, U+F0000-U+FFFFD, U+100000-U+10FFFD, excluding the Tags block which is MTC-001). App-specific invisible semantics. |
 | MTC-006 | HIGH   | Tool descriptor missing version / hash pin (no `version`, `revision`, `digest`, `sha256`, or `hash` field at either tool or document level). A silent change cannot be detected after initial approval. |
@@ -175,6 +175,15 @@ Model Context Protocol JSON-RPC specification for the `tools/list`
 response shape. No reference implementation of either artifact was
 read, vendored, or mirrored. Not affiliated with or endorsed by the
 authors of the paper or of the field report.
+
+## Changes in 0.3.0
+
+- Joiners inside an emoji or a word of a joining script (for example Persian or
+  Hindi), and the tags in the flags of England, Scotland and Wales, are no longer
+  reported as hidden characters by MTC-001,
+  MTC-003 and MTC-011.
+- An unknown rule id after `--disable` or `--only` is a usage error (exit 2)
+  instead of being ignored.
 
 ## License
 

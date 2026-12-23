@@ -47,6 +47,17 @@ class SharedContractInvariants(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("jsonlcheck", r.stdout)
 
+    def test_missing_path_exits_one(self):
+        # jsonlcheck documents 1 for every error, a missing file included.
+        r = _run("no-such-file.x")
+        self.assertEqual(r.returncode, 1, msg=r.stdout + r.stderr)
+        self.assertIn("no-such-file.x", r.stdout + r.stderr)
+
+    def test_missing_path_beside_a_clean_one_exits_one(self):
+        r = _run(os.path.join(EXAMPLES_DIR, "ok.jsonl"), "no-such-file.x")
+        self.assertEqual(r.returncode, 1, msg=r.stdout + r.stderr)
+        self.assertIn("no-such-file.x", r.stdout + r.stderr)
+
     def test_known_clean_input_returns_zero(self):
         # Invariant 2: a clean run must exit 0 so CI jobs that gate on
         # `test $? -eq 0` do not need per-tool knowledge.

@@ -129,7 +129,7 @@ Each `Issue` has: `line` (1-based), `column` (1-based or `None`), `code`
 python -m unittest discover -s tests
 ```
 
-53 tests, no external dependencies.
+68 tests, no external dependencies.
 
 ## License
 

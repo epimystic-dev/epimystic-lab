@@ -14,7 +14,8 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     - A hard read / parse error   -> UNKNOWN
     - Any HIGH                    -> UNHEALTHY
     - Any MEDIUM (no HIGH)        -> NEEDS_ATTENTION
-    - Partial analysis, no HIGH / MEDIUM -> UNKNOWN
+    - Partial analysis or files left out at the file limit,
+      no HIGH / MEDIUM          -> UNKNOWN
     - Only INFO                   -> HEALTHY (default), NEEDS_ATTENTION (strict)
     - No findings, files scanned  -> HEALTHY
     """
@@ -34,6 +35,8 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
         # files was only partially analysed. Claiming `healthy` there would
         # be a claim about data this tool never read.
         return Verdict.UNKNOWN
+    if result.incomplete:
+        return Verdict.UNKNOWN
     if has_info:
         return Verdict.NEEDS_ATTENTION if strict else Verdict.HEALTHY
     return Verdict.HEALTHY
@@ -45,8 +48,8 @@ def exit_code_for(verdict: Verdict, strict: bool = False, hard_error: bool = Fal
     0 healthy / 1 needs-attention / 2 unhealthy. Unreadable or unparseable
     input is a hard error and always exits 2, regardless of --strict: a CI
     job must not read "I could not open the file" as "nothing to report".
-    An UNKNOWN with no hard error (no files matched, or a partially
-    analysable run) exits 1 by default and 2 under --strict.
+    An UNKNOWN with no hard error (no files matched, files left out at the
+    file limit, or a partially analysable run) exits 1 by default and 2 under --strict.
     """
     if verdict == Verdict.HEALTHY:
         return 0

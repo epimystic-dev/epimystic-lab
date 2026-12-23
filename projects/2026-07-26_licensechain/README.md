@@ -290,7 +290,7 @@ lack a small offline tool for.
 python -m unittest discover -s tests -v
 ```
 
-131 tests across:
+153 tests across:
 
 - SPDX id table and compatibility matrix (28 tests).
 - SPDX expression parser (32 tests, including WITH / OR / AND

@@ -61,6 +61,7 @@ for those extensions.
 |---|---|
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only |
+| 1 | `unknown` - no file found, `--max-files` left files out, or a run references external property files; exit 2 with `--strict` |
 | 2 | `unhealthy` - at least one HIGH finding, or the input could not be read |
 
 Findings go to **stdout**; all labels, summaries and diagnostics go to
@@ -179,6 +180,11 @@ scanner or platform named above.
 ## Tests
 
     python -m unittest discover -s tests
+
+## Changes in 0.2.0
+
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1; exit 2 with `--strict`).
 
 ## License
 

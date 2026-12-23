@@ -29,12 +29,14 @@ def _matches_any(name: str, patterns: Sequence[str]) -> bool:
     return False
 
 
-def discover(paths: Iterable[str], globs: Sequence[str], max_files: int) -> List[str]:
+def discover_counted(paths: Iterable[str], globs: Sequence[str],
+                     max_files: int) -> Tuple[List[str], int]:
     """Expand a list of paths into a sorted, deduplicated list of files.
 
     A path that is a file is kept verbatim if it matches any glob (or if
     globs is empty). A path that is a directory is walked; each file
-    inside is checked against globs. The result is bounded by max_files.
+    inside is checked against globs. The result is bounded by max_files;
+    the second value is the number of files that matched.
     """
     out: List[str] = []
     seen = set()
@@ -60,9 +62,12 @@ def discover(paths: Iterable[str], globs: Sequence[str], max_files: int) -> List
                             seen.add(ap)
                             out.append(rel)
     out.sort()
-    if len(out) > max_files:
-        out = out[:max_files]
-    return out
+    return out[:max_files], len(out)
+
+
+def discover(paths: Iterable[str], globs: Sequence[str], max_files: int) -> List[str]:
+    """The file list of discover_counted() without the count."""
+    return discover_counted(paths, globs, max_files)[0]
 
 
 def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
@@ -70,6 +75,10 @@ def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
     findings: List[Finding] = []
     errors: List[str] = []
     try:
+        if os.path.getsize(path) > options.max_bytes:
+            return findings, [
+                f"{path}: larger than --max-bytes {options.max_bytes}; not scanned"
+            ]
         text = read_text(path, options.max_bytes)
     except OSError as exc:
         return findings, [f"{path}: cannot read: {exc}"]
@@ -83,9 +92,17 @@ def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
 
 
 def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> ScanResult:
-    files = discover(paths, globs, options.max_files)
+    files, matched = discover_counted(paths, globs, options.max_files)
     all_findings: List[Finding] = []
-    all_errors: List[str] = []
+    all_errors: List[str] = [
+        f"path does not exist: {p}" for p in paths if not os.path.exists(p)
+    ]
+    incomplete: List[str] = []
+    if matched > len(files):
+        incomplete.append(
+            f"inventory truncated: scanned {len(files)} of {matched} "
+            "candidate files; raise --max-files"
+        )
     for f in files:
         fs, errs = scan_file(f, options)
         all_findings.extend(fs)
@@ -95,4 +112,5 @@ def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> 
         files_scanned=len(files),
         findings=tuple(all_findings),
         errors=tuple(all_errors),
+        incomplete=tuple(incomplete),
     )

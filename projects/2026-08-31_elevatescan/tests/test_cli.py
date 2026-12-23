@@ -26,10 +26,10 @@ class TestCli(unittest.TestCase):
         rc, _, _ = _run(["--version"])
         self.assertEqual(rc, 0)
 
-    def test_list_rules_exits_zero_and_lists_ten(self):
+    def test_list_rules_exits_zero_and_lists_eleven(self):
         rc, out, _ = _run(["--list-rules"])
         self.assertEqual(rc, 0)
-        self.assertEqual(len([l for l in out.splitlines() if l.startswith("ESC-")]), 10)
+        self.assertEqual(len([l for l in out.splitlines() if l.startswith("ESC-")]), 11)
 
     def test_missing_path_stderr_exit_2(self):
         rc, _, err = _run(["nonexistent_xxx"])

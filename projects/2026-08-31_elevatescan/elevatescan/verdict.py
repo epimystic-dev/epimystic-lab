@@ -8,13 +8,17 @@ def compute_verdict(result: ScanResult, config: Config) -> Verdict:
     """Fold findings + scan state into a single verdict.
 
     Rules:
+    - any error, for example an unreadable file -> UNHEALTHY
     - path missing / no files scanned -> UNKNOWN
     - any HIGH severity finding -> UNHEALTHY
     - any MEDIUM (no HIGH) -> NEEDS_ATTENTION
+    - scan incomplete (no HIGH, no MEDIUM) -> UNKNOWN
     - INFO only, strict mode -> NEEDS_ATTENTION
     - INFO only, default -> HEALTHY
     - no findings + files scanned -> HEALTHY
     """
+    if result.errors:
+        return Verdict.UNHEALTHY
     if result.files_scanned == 0:
         return Verdict.UNKNOWN
     has_high = False
@@ -31,6 +35,8 @@ def compute_verdict(result: ScanResult, config: Config) -> Verdict:
         return Verdict.UNHEALTHY
     if has_medium:
         return Verdict.NEEDS_ATTENTION
+    if result.incomplete:
+        return Verdict.UNKNOWN
     if has_info and config.strict:
         return Verdict.NEEDS_ATTENTION
     return Verdict.HEALTHY

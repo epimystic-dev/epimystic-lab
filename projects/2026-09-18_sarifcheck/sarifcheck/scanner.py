@@ -45,30 +45,42 @@ def _matches_any(name: str, globs: Sequence[str]) -> bool:
     return False
 
 
-def discover(
+def discover_counted(
     root: str,
     globs: Sequence[str] = DEFAULT_GLOBS,
     max_files: int = DEFAULT_MAX_FILES,
-) -> List[str]:
+) -> Tuple[List[str], int]:
     """Discover SARIF files under `root`.
+
+    Returns at most `max_files` files, and how many matched.
 
     A path given directly on the command line is scanned whatever it is
     named, so `sarifcheck results.json` works. A directory walk applies the
     globs. Symlinked directories are not followed.
     """
     if not os.path.exists(root):
-        return []
+        return [], 0
     if os.path.isfile(root):
-        return [root]
+        return [root], 1
     hits: List[str] = []
+    matched = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames.sort()
         for name in sorted(filenames):
             if _matches_any(name, globs):
-                hits.append(os.path.join(dirpath, name))
-                if len(hits) >= max_files:
-                    return hits
-    return hits
+                matched += 1
+                if len(hits) < max_files:
+                    hits.append(os.path.join(dirpath, name))
+    return hits, matched
+
+
+def discover(
+    root: str,
+    globs: Sequence[str] = DEFAULT_GLOBS,
+    max_files: int = DEFAULT_MAX_FILES,
+) -> List[str]:
+    """The file list of discover_counted() without the count."""
+    return discover_counted(root, globs=globs, max_files=max_files)[0]
 
 
 def _wants_compressed_size(options: Options) -> bool:
@@ -178,9 +190,15 @@ def scan_path(
     max_files: int = DEFAULT_MAX_FILES,
     max_bytes: int = DEFAULT_MAX_BYTES,
 ) -> ScanResult:
-    files = discover(root, globs=globs, max_files=max_files)
+    files, matched = discover_counted(root, globs=globs, max_files=max_files)
     all_findings: List[Finding] = []
     errors: List[str] = []
+    incomplete: List[str] = []
+    if matched > len(files):
+        incomplete.append(
+            "inventory truncated: scanned " + str(len(files)) + " of "
+            + str(matched) + " candidate files; raise --max-files"
+        )
     notes: List[str] = []
     partial = False
     for path in files:
@@ -196,6 +214,7 @@ def scan_path(
         files_scanned=len(files),
         findings=tuple(all_findings),
         errors=tuple(errors),
+        incomplete=tuple(incomplete),
         notes=tuple(notes),
         partial=partial,
     )

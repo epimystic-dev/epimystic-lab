@@ -9,7 +9,8 @@ from typing import List, Optional
 from oraclecheck import __version__
 from oraclecheck.config import Config
 from oraclecheck.report import build_report, render_json, render_text
-from oraclecheck.scanner import scan_path
+from oraclecheck.rules import ALL_RULES
+from oraclecheck.scanner import scan_tree
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -42,6 +43,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"oraclecheck {__version__}")
         return 0
 
+    unknown = [d for d in args.disable if d not in ALL_RULES]
+    if unknown:
+        print(f"unknown rule id(s): {', '.join(sorted(unknown))}", file=sys.stderr)
+        print(f"known: {', '.join(ALL_RULES)}", file=sys.stderr)
+        return 2
+
     from oraclecheck.config import DEFAULT_TEST_GLOBS
     globs = tuple(DEFAULT_TEST_GLOBS) + tuple(args.test_glob or ())
 
@@ -68,12 +75,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"path does not exist: {args.path}", file=sys.stderr)
         return 2
 
-    results = scan_path(args.path, config)
+    results, incomplete = scan_tree(args.path, config)
     report = build_report(
         results,
         strict=args.strict,
         include_info=args.include_info,
         source=args.path,
+        incomplete=incomplete,
     )
 
     exit_code = int(report["exit_code"])

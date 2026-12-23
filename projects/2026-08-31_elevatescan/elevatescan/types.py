@@ -46,3 +46,6 @@ class ScanResult:
     findings: List[Finding] = field(default_factory=list)
     files_scanned: int = 0
     errors: List[Tuple[str, str]] = field(default_factory=list)
+    # What the run left out: files read only up to max_bytes, or files beyond
+    # max_files. Not an error, but the verdict cannot be healthy.
+    incomplete: List[str] = field(default_factory=list)

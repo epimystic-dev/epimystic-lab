@@ -144,7 +144,7 @@ $ echo $?
 python -m unittest discover -s tests
 ```
 
-52 tests covering rule catalog, parser, and CLI.
+76 tests covering rule catalog, parser, and CLI.
 
 ## Provenance and honesty
 

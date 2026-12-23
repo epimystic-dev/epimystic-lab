@@ -104,6 +104,9 @@ class ScanResult:
     errors: Tuple[str, ...] = field(default_factory=tuple)
     notes: Tuple[str, ...] = field(default_factory=tuple)
     partial: bool = False
+    # What the run left out, for example files beyond --max-files. Not an
+    # error, but the verdict cannot be `healthy`.
+    incomplete: Tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass

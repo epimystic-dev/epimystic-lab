@@ -52,6 +52,9 @@ def strip_jsonc(text: str) -> str:
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             j = text.find("*/", i + 2)
             if j < 0:
+                # Unclosed. Keep it, so that json.loads() rejects the text
+                # instead of accepting what stands before the comment.
+                out.append(text[i:])
                 i = n
             else:
                 for k in range(i, j + 2):

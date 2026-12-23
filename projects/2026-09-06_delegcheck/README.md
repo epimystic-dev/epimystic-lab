@@ -63,8 +63,23 @@ Findings roll up into a single **verdict**:
 - Any MEDIUM (no HIGH) -> `needs-attention` (exit 1)
 - INFO only + files scanned -> `healthy` (default) or `needs-attention` (`--strict`)
 - No findings + files scanned -> `healthy` (exit 0)
-- No files scanned -> `unknown` (exit 1 default, exit 2 `--strict`)
+- An error (see below) -> `unhealthy` (exit 2), whatever the findings
+- No files scanned, or none of them could be parsed -> `unknown` (exit 1 default, exit 2 `--strict`)
+- Files left out at `--max-files`, no HIGH or MEDIUM -> `unknown`
 - Path does not exist -> stderr + exit 2
+
+### Files that cannot be read
+
+The input is JSON, with or without comments and trailing commas, or JSONL. A
+file that cannot be parsed, or is larger than `--max-bytes`, is an **error** if
+it was named on the command line or its text contains one of the keys
+`delegations`, `credentials`, `permitted_agents`, `authorization`, `tools`. A
+file that cannot be opened is always an error. Any other file that does not
+parse is probably test data or a template: it is counted in `files_unparsed`,
+listed under `unparsed` in the JSON report, and an error only with `--strict`.
+The same goes for a file above `--max-bytes` in whose first `--max-bytes` bytes
+none of these keys appears. Such a file does not change the verdict, so use
+`--strict` or a larger `--max-bytes` where that matters.
 
 ## Install
 
@@ -87,7 +102,7 @@ delegcheck                            # scan cwd, text output
 delegcheck path/to/dir                # scan a directory
 delegcheck path/to/one_file.json      # scan a single file
 delegcheck --json path                # machine-readable JSON
-delegcheck --strict path              # INFO -> needs-attention; no-files -> exit 2
+delegcheck --strict path              # INFO -> needs-attention; unparsed files -> errors; no-files -> exit 2
 delegcheck --include-info path        # surface INFO findings in text output
 delegcheck --disable DEL-001 path     # disable one rule (repeatable)
 delegcheck --glob "*.mcp" path        # extend default file-glob set (repeatable)
@@ -181,8 +196,11 @@ surface, before the same runtime.
   referenced by inline anonymous objects. This is a pre-flight primitive,
   not an adversarial classifier.
 - **Per-file byte cap** (default 1 MiB) and **per-run file cap** (default
-  1000) are hard bounds; content beyond either is silently ignored. Adjust
-  with `--max-bytes` and `--max-files`.
+  1000) are hard bounds. A larger file is not scanned, and files beyond the
+  cap are left out; the report says so, and the verdict is not `healthy`.
+  The exception is a larger file in a folder scan that does not look like a
+  delegation configuration: it is only counted, see "Files that cannot be read".
+  Adjust with `--max-bytes` and `--max-files`.
 - **Not a general secret detector.** DEL-010 is a shape flag for a bearer
   literal *in the config file*; it is not a substitute for `envcheck`,
   `jwtcheck`, or a full secret-scanning tool.
@@ -197,6 +215,20 @@ categories). The authors' reference code, empirical datasets, subject
 harnesses, and per-paper measurement code were **not** consulted. This
 project is not affiliated with or endorsed by any of the cited authors,
 their institutions, or any AI vendor or product.
+
+## Changes in 0.4.0
+
+- Comments and trailing commas are accepted. Before, a file that was not strict
+  JSON was called healthy and no rule ran.
+- A file that cannot be opened or parsed, or is larger than `--max-bytes`, is an
+  error, and an error means `unhealthy` (exit 2). Files in a folder that do not
+  look like a delegation configuration are only counted, in `files_unparsed`.
+- Lines of a `.jsonl` file that do not parse are errors and are named. Lines end
+  at a newline only, so U+2028 inside a string no longer cuts a record in two.
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1; exit 2 with `--strict`).
+- An unknown rule id after `--disable` is a usage error (exit 2) instead of being
+  ignored.
 
 ## License
 

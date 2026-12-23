@@ -71,6 +71,9 @@ class Report:
     # the convergence is a CLI-output contract, not a library-datatype
     # contract.
     source: str = ""
+    # What the scan left out, for example files beyond the file limit. Not an
+    # error, but the verdict cannot be safe.
+    incomplete: List[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -78,6 +81,7 @@ class Report:
             "findings": [f.to_dict() for f in self.findings],
             "files_scanned": list(self.files_scanned),
             "errors": list(self.errors),
+            "incomplete": list(self.incomplete),
             "summary": self.summary(),
         }
 

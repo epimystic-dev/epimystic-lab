@@ -1,7 +1,7 @@
 """skillcheck -- offline safety linter for agent skill files.
 
-Given a repository checkout or a single file, scans a canonical set of
-agent-skill locations for embedded risky patterns and emits a structured
+Given a repository checkout or a single file, scans the skill, agent, prompt
+and instruction files for embedded risky patterns and emits a structured
 verdict (safe | suspicious | unsafe | unknown).
 
 Zero dependencies. Python stdlib only.
@@ -12,7 +12,7 @@ Zero dependencies. Python stdlib only.
 # during module load without a circular-import hazard (report is itself
 # imported from this __init__). Matches the aicontribcheck 0.3.0
 # convergence pattern.
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from skillcheck.verdict import Verdict, Severity, Finding, Report
 from skillcheck.patterns import PATTERNS, Pattern

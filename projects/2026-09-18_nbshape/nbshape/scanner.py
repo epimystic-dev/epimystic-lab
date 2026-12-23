@@ -61,24 +61,27 @@ def _matches_any(name: str, globs: Sequence[str]) -> bool:
     return False
 
 
-def discover(
+def discover_counted(
     root: str,
     globs: Sequence[str] = DEFAULT_GLOBS,
     max_files: int = DEFAULT_MAX_FILES,
     include_checkpoints: bool = False,
-) -> List[str]:
+) -> Tuple[List[str], int]:
     """Return matching files under ``root``, in a deterministic order.
+
+    At most ``max_files`` of them; the second value is how many matched.
 
     A path naming a single file is always honoured, even inside a checkpoint
     directory - an explicit request beats the default skip.
     """
     if not os.path.exists(root):
-        return []
+        return [], 0
     if os.path.isfile(root):
         if _matches_any(os.path.basename(root), globs):
-            return [root]
-        return []
+            return [root], 1
+        return [], 0
     hits: List[str] = []
+    matched = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         keep = []
         for d in sorted(dirnames):
@@ -92,10 +95,22 @@ def discover(
         dirnames[:] = keep
         for fn in sorted(filenames):
             if _matches_any(fn, globs):
-                hits.append(os.path.join(dirpath, fn))
-                if len(hits) >= max_files:
-                    return hits
-    return hits
+                matched += 1
+                if len(hits) < max_files:
+                    hits.append(os.path.join(dirpath, fn))
+    return hits, matched
+
+
+def discover(
+    root: str,
+    globs: Sequence[str] = DEFAULT_GLOBS,
+    max_files: int = DEFAULT_MAX_FILES,
+    include_checkpoints: bool = False,
+) -> List[str]:
+    """The file list of discover_counted() without the count."""
+    return discover_counted(
+        root, globs=globs, max_files=max_files, include_checkpoints=include_checkpoints
+    )[0]
 
 
 def read_notebook_text(path: str, max_bytes: int = DEFAULT_MAX_BYTES) -> Tuple[Optional[str], Optional[str], int]:
@@ -181,11 +196,17 @@ def scan_path(
     config: Optional[RuleConfig] = None,
 ) -> ScanResult:
     """Walk ``root`` and scan every matching notebook."""
-    files = discover(
+    files, matched = discover_counted(
         root, globs=globs, max_files=max_files, include_checkpoints=include_checkpoints
     )
     all_findings: List[Finding] = []
     errors: List[str] = []
+    incomplete: List[str] = []
+    if matched > len(files):
+        incomplete.append(
+            "inventory truncated: scanned " + str(len(files)) + " of "
+            + str(matched) + " candidate files; raise --max-files"
+        )
     scored = 0
     for p in files:
         outcome = scan_file(p, disabled=disabled, max_bytes=max_bytes, config=config)
@@ -201,5 +222,6 @@ def scan_path(
         files_unknown=len(files) - scored,
         findings=tuple(all_findings),
         errors=tuple(errors),
+        incomplete=tuple(incomplete),
         source=root,
     )

@@ -79,9 +79,9 @@ class RollupTests(unittest.TestCase):
         r = result([f(Severity.INFO, "NBK-010")], scanned=1, scored=0, unknown=1)
         self.assertEqual(compute_verdict(r), Verdict.UNKNOWN)
 
-    def test_one_scored_clean_file_beside_one_unknown_is_healthy(self):
+    def test_one_scored_clean_file_beside_one_unknown_is_unknown(self):
         r = result([f(Severity.INFO, "NBK-010")], scanned=2, scored=1, unknown=1)
-        self.assertEqual(compute_verdict(r), Verdict.HEALTHY)
+        self.assertEqual(compute_verdict(r), Verdict.UNKNOWN)
 
 
 class ExitCodeTests(unittest.TestCase):

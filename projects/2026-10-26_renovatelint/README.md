@@ -64,7 +64,7 @@ Exit codes follow the lab's Convention B (severity-tiered rollup):
 |---|---|
 | `healthy` | 0 |
 | `needs-attention` | 1 |
-| `unhealthy` | 2 |
+| `unhealthy` (any HIGH, which includes `RNV-000`: a path that does not exist, or a file that cannot be read or parsed) | 2 |
 | `unknown` (no files scanned) | 1 (or 2 under `--strict`) |
 
 Discipline (lab-wide): structured output always on stdout; diagnostics (summary line, labels) on stderr. A silent `rc=0` clean run produces no bytes on stdout - the summary routes to stderr - so a CI job can safely pipe `stdout` into `jq` without a `--json` flag.
@@ -83,7 +83,7 @@ JSON shape (since 0.2.0): one wrapping object with `tool`, `version`, `source` (
 
 ### MEDIUM
 
-- **RNV-006** - Hidden-character class (Plane 14 TAG, bidi overrides, zero-width, mid-string BOM, control, PUA) in any string value. Invisible to a human reviewer; reaches the shell / tokenizer / parser on execution.
+- **RNV-006** - Hidden-character class (Plane 14 TAG, bidi overrides, zero-width, mid-string BOM, control, PUA) in any string value. Invisible to a human reviewer; reaches the shell / tokenizer / parser on execution. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is.
 - **RNV-007** - `packageRules` entry has `automerge: true` without `matchUpdateTypes` restricted to the safe set (`patch`, `pin`, `digest`, `lockFileMaintenance`, `pinDigest`). Over-broad auto-merge includes major-version bumps where breaking changes land.
 - **RNV-008** - `vulnerabilityAlerts.enabled: false` or `osvVulnerabilityAlerts: false` (silently drops the vulnerability-driven PR path).
 - **RNV-009** - `allowedPostUpgradeCommands` has non-empty entries (execution surface present; review required even when no fetch-and-exec is detected).
@@ -118,6 +118,18 @@ python -m unittest discover -s tests
 ```
 
 The suite covers package-surface invariants (the shared contract: `__version__`, `Severity`, `Verdict`, `Finding`, `ScanResult`, `ALL_RULES`, `Rule`, `main`), per-rule positive-and-negative discrimination, CLI flag handling, verdict rollup, text and JSON output shape, the parser, and a subprocess cp1252-console reporter invariant.
+
+## Changes in 0.3.0
+
+- A path that does not exist is a HIGH finding `RNV-000` (exit 2), also when the
+  other paths are fine. Before, it was ignored.
+- A `/*` comment that is never closed is a parse error, `RNV-000`. Before, the
+  rest of the file was dropped without a message.
+- Joiners inside an emoji or a word of a joining script (for example Persian or
+  Hindi), and the tags in the flags of England, Scotland and Wales, are no longer
+  reported as hidden characters by RNV-006.
+- An unknown rule id after `--disable` or `--only` is a usage error (exit 2)
+  instead of being ignored.
 
 ## License
 

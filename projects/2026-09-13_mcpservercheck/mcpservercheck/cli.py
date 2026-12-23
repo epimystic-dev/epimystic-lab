@@ -29,7 +29,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version="mcpservercheck " + __version__)
     p.add_argument("--json", action="store_true", help="Emit findings as deterministic JSON.")
     p.add_argument("--strict", action="store_true",
-                   help="Escalate INFO to needs-attention; no-files to exit 2.")
+                   help="Escalate INFO to needs-attention and unparsed "
+                        "files to errors; no-files to exit 2.")
     p.add_argument("--include-info", action="store_true",
                    help="Include INFO findings in text/JSON output (always counted).")
     p.add_argument("--disable", action="append", default=[], metavar="RULE_ID",
@@ -72,6 +73,13 @@ def main(argv: Optional[Sequence[str]] = None,
 
     if not os.path.exists(args.path):
         stderr.write("mcpservercheck: path does not exist: " + args.path + "\n")
+        return 2
+
+    known = [r.id for r in ALL_RULES]
+    unknown = [d for d in args.disable if d not in known]
+    if unknown:
+        stderr.write("mcpservercheck: unknown rule id(s): " + ", ".join(sorted(unknown)) + "\n")
+        stderr.write("mcpservercheck: known: " + ", ".join(known) + "\n")
         return 2
 
     globs = list(DEFAULT_GLOBS) + list(args.glob)

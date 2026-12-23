@@ -57,3 +57,14 @@ class ScanResult:
     # Default "" preserves backward compatibility for direct ScanResult
     # construction in tests and library consumers.
     source: str = ""
+    # (path, message) of files that could not be read as JSON and do not
+    # look like a config of the kind this tool checks. They leave the
+    # verdict alone by default and are errors under --strict.
+    unparsed: Tuple[Tuple[str, str], ...] = field(default_factory=tuple)
+    # What the run left out, for example files beyond --max-files. Not an
+    # error, but the verdict cannot be healthy.
+    incomplete: Tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def files_unparsed(self) -> int:
+        return len(self.unparsed)

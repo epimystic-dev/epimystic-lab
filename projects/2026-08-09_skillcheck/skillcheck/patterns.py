@@ -107,12 +107,6 @@ _OBFUS: List[_RePattern] = [
     _c(r"\bpowershell\s+[^`\n]*-enc\s+[A-Za-z0-9+/=]{16,}"),
 ]
 
-# Trojan-Source-style / homoglyph markers (byte-level; case-sensitive)
-_HIDDEN_CHARS: List[_RePattern] = [
-    re.compile(r"[‪-‮⁦-⁩]"),  # bidi overrides
-    re.compile(r"[​-‍﻿]"),         # zero-width chars
-]
-
 # ---------- SKILL-006 prompt-injection markers ----------
 _INJECTION: List[_RePattern] = [
     _c(r"\bignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions?\b"),
@@ -178,8 +172,6 @@ PATTERNS += _family("SKILLCHECK-004", "secret_env", _SECRET_ENV, Severity.HIGH,
                    "sensitive credential environment variable reference")
 PATTERNS += _family("SKILLCHECK-005", "obfuscation", _OBFUS, Severity.HIGH,
                    "encoded / obfuscated command execution")
-PATTERNS += _family("SKILLCHECK-005", "hidden_char", _HIDDEN_CHARS, Severity.HIGH,
-                   "invisible / bidi-override / zero-width control character")
 PATTERNS += _family("SKILLCHECK-006", "injection", _INJECTION, Severity.MEDIUM,
                    "prompt-injection payload marker")
 PATTERNS += _family("SKILLCHECK-007", "install_exec", _INSTALL_EXEC, Severity.HIGH,

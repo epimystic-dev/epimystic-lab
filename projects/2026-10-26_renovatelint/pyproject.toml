@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "renovatelint"
-version = "0.2.0"
+version = "0.3.0"
 description = "Static linter for Renovate bot config files (renovate.json / .renovaterc.json / renovate key in package.json). Flags twelve shape defects enabling supply-chain, unguarded-automerge, and credential-leak attacks."
 readme = "README.md"
 license = { file = "LICENSE" }

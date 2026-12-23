@@ -55,7 +55,7 @@ To install it as a command:
 `PATH` may be a `.json` file or a directory. When it is a directory
 the walker matches these file names by default: `settings.json`,
 `.mcp.json`, `mcp.json`, `tools.json`, `agent-tools.json`,
-`permissions.json`.
+`permissions.json`. Comments and trailing commas are accepted.
 
 | Flag | Effect |
 |---|---|
@@ -64,8 +64,8 @@ the walker matches these file names by default: `settings.json`,
 | `--include-info` | Show INFO findings (hidden by default) |
 | `--disable CODE` | Turn off one rule; repeatable |
 | `--list-rules` | Print the rule registry and exit 0 |
-| `--max-files N` | Upper bound on files scanned (default 5000) |
-| `--max-bytes N` | Per-file byte cap (default 5 MiB) |
+| `--max-files N` | Upper bound on files scanned (default 5000); files left out are reported |
+| `--max-bytes N` | Per-file byte cap (default 5 MiB); a larger file is an error |
 | `--version` | Print the version and exit 0 |
 
 ### Exit codes
@@ -74,7 +74,8 @@ the walker matches these file names by default: `settings.json`,
 |---|---|
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, or a read/parse error |
+| 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, or a read/parse error |
 
 Findings go to **stdout**; summary lines, errors, and the verdict go
 to **stderr**, so `python -m approvchainlint --json p.json | jq` is
@@ -147,6 +148,18 @@ implementation of an approval-chain linter was read, vendored, or
 mirrored. The tool is an independent implementation and is not
 affiliated with or endorsed by any tool vendor, registry, or research
 group, including the authors of arXiv 2609.28586.
+
+## Changes in 0.2.0
+
+- A path that does not exist is an error (exit 2). Before, a mistyped path or a
+  moved file gave exit 0.
+- `unknown` exits 1 instead of 0, for example for a folder without a matching
+  file. A CI job that scans such a folder on purpose has to allow exit 1.
+- A file above `--max-bytes` is an error; it is no longer cut and parsed.
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1), or `unhealthy` with `--strict`.
+- Comments and trailing commas are accepted, so a commented
+  `.vscode/settings.json` no longer fails the check.
 
 ## License
 

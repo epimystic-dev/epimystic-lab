@@ -94,6 +94,18 @@ class SharedContractInvariants(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("renovatelint", r.stdout)
 
+    def test_missing_path_exits_two(self):
+        # The exact code matters: 1 means "warnings only", and a CI job that
+        # tolerates warnings would then never notice a mistyped path.
+        r = _run("no-such-file.x")
+        self.assertEqual(r.returncode, 2, msg=r.stdout + r.stderr)
+        self.assertIn("no-such-file.x", r.stdout + r.stderr)
+
+    def test_missing_path_beside_a_clean_one_exits_two(self):
+        r = _run(os.path.join(EXAMPLES_DIR, "healthy_renovate.json"), "no-such-file.x")
+        self.assertEqual(r.returncode, 2, msg=r.stdout + r.stderr)
+        self.assertIn("no-such-file.x", r.stdout + r.stderr)
+
     def test_known_clean_input_returns_zero(self):
         path = os.path.join(EXAMPLES_DIR, "healthy_renovate.json")
         self.assertTrue(os.path.isfile(path))

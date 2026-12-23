@@ -55,12 +55,14 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | `0` | healthy (no findings; or INFO-only under default settings) |
-| `1` | needs-attention (MEDIUM finding; or INFO under `--strict`; or no files scanned under default) |
-| `2` | unhealthy (HIGH finding; or invalid CLI args; or no files scanned under `--strict`) |
+| `1` | needs-attention (MEDIUM finding; or INFO under `--strict`; or unknown under default: no files scanned, or some input was not read) |
+| `2` | unhealthy (HIGH finding; or invalid CLI args; or unknown under `--strict`) |
 
 The verdict rollup is monotonic: any HIGH finding forces `unhealthy`; any
 MEDIUM without HIGH forces `needs-attention`; INFO alone is `healthy` by
-default and `needs-attention` under `--strict`.
+default and `needs-attention` under `--strict`. If a file could not be read or
+parsed, is larger than `--max-bytes`, or was left out at `--max-files`, `healthy`
+becomes `unknown`; a worse verdict stays.
 
 ## The ten rules
 
@@ -118,6 +120,7 @@ produces (example):
   ],
   "findings_total": 1,
   "findings_visible": 1,
+  "incomplete": [],
   "verdict": "unhealthy"
 }
 ```
@@ -196,8 +199,18 @@ open-source ecosystem.
 python -m unittest discover -s tests
 ```
 
-142 tests: parser + rules + scanner + verdict/report + CLI + fixture-driven
+163 tests: parser + rules + scanner + verdict/report + CLI + fixture-driven
 end-to-end.
+
+## Changes in 0.4.0
+
+- If a file could not be read or parsed, `healthy` becomes `unknown` (exit 1;
+  exit 2 with `--strict`). Before, a syntax error beside a clean file gave exit 0.
+- A file larger than `--max-bytes` is an error; it is no longer cut and parsed.
+- If `--max-files` leaves files out, the report says so in `incomplete`, and
+  `healthy` becomes `unknown` (exit 1; exit 2 with `--strict`).
+- An unknown rule id after `--disable` is a usage error (exit 2) instead of being
+  ignored.
 
 ## License
 

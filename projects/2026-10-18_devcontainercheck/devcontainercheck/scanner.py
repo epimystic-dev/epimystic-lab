@@ -94,6 +94,16 @@ def scan_file(path: str, options: Options) -> ScanResult:
 def scan_paths(paths: Iterable[str], options: Options) -> ScanResult:
     merged = ScanResult()
     for p in paths:
+        if not os.path.exists(p):
+            merged.findings.append(Finding(
+                rule_id="DC-000",
+                severity=Severity.HIGH,
+                message="path does not exist",
+                pointer="<root>",
+                path=p,
+                hint="check the spelling, or whether the file was moved",
+            ))
+            continue
         targets = discover_paths(p)
         for t in targets:
             r = scan_file(t, options)

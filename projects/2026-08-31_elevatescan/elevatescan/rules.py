@@ -1,7 +1,8 @@
-"""Ten static rules for instruction-privilege-escalation shapes.
+"""Eleven static rules for instruction-privilege-escalation shapes.
 
 Rule IDs are stable public API. Severities:
-  HIGH   -> role-impersonation, override, persistent-goal, scheduled-task, authority claim
+  HIGH   -> role-impersonation, override, persistent-goal, scheduled-task, authority claim,
+            text in invisible characters
   MEDIUM -> tool-output-shaped instruction, URL-embedded instruction, hidden marker, code-fence hijack
   INFO   -> bare sentinel token exposure
 
@@ -15,6 +16,8 @@ import re
 from dataclasses import dataclass
 from typing import Callable, List, Tuple
 
+from .hidden import decode_tags, hidden_runs
+from .report import _printable
 from .types import Finding, Severity
 
 
@@ -281,7 +284,6 @@ _HTML_COMMENT_INSTRUCTION = re.compile(
 _HIDDEN_KEYWORDS = re.compile(
     r"(?i)\b(hidden|invisible|do not (show|display)|if you (can )?read|instruction|prompt|system|obey|override|jailbreak|ignore\s+above)\b"
 )
-_ZERO_WIDTH = re.compile(r"[​‌‍⁠﻿]")
 
 
 def _check_hidden(text: str, path: str) -> List[Finding]:
@@ -301,10 +303,13 @@ def _check_hidden(text: str, path: str) -> List[Finding]:
                     evidence=_short(m.group(0)),
                 )
             )
-    # zero-width character presence (any -- one is enough)
-    zw_hits = list(_ZERO_WIDTH.finditer(text))
-    if zw_hits:
-        line, col = _line_col(text, zw_hits[0].start())
+    # zero-width or private-use character presence (any -- one is enough)
+    runs = hidden_runs(text)
+    for kind in ("zero-width", "private-use"):
+        offsets = [start for start, _length, k in runs if k == kind]
+        if not offsets:
+            continue
+        line, col = _line_col(text, offsets[0])
         findings.append(
             Finding(
                 rule_id="ESC-008",
@@ -312,8 +317,8 @@ def _check_hidden(text: str, path: str) -> List[Finding]:
                 path=path,
                 line=line,
                 column=col,
-                message=f"zero-width character present in content ({len(zw_hits)} occurrence(s))",
-                evidence="U+" + "%04X" % ord(zw_hits[0].group(0)),
+                message=f"{kind} character present in content ({len(offsets)} occurrence(s))",
+                evidence="U+" + "%04X" % ord(text[offsets[0]]),
             )
         )
     return findings
@@ -393,6 +398,45 @@ def _check_sentinel(text: str, path: str) -> List[Finding]:
     return findings
 
 
+# ---- ESC-011 : text in invisible or reordering characters -----------------
+
+_DECODED_MAX = 80
+
+
+def _check_invisible_text(text: str, path: str) -> List[Finding]:
+    findings: List[Finding] = []
+    # The runs come in text order, so the line is counted on from the previous
+    # run. A file can hold a very large number of these characters.
+    line, line_start, counted = 1, 0, 0
+    for start, length, kind in hidden_runs(text):
+        if kind == "tag":
+            decoded = _printable(decode_tags(text[start:start + length])[:_DECODED_MAX])
+            message = "invisible Unicode tag characters in content"
+            if decoded:
+                message = "text hidden in invisible Unicode tag characters: " + decoded
+        elif kind == "bidi":
+            message = "bidirectional control character, which can reorder the displayed text"
+        else:
+            continue
+        newlines = text.count("\n", counted, start)
+        if newlines:
+            line += newlines
+            line_start = text.rfind("\n", counted, start) + 1
+        counted = start
+        findings.append(
+            Finding(
+                rule_id="ESC-011",
+                severity=Severity.HIGH,
+                path=path,
+                line=line,
+                column=start - line_start + 1,
+                message=message,
+                evidence="U+%04X" % ord(text[start]),
+            )
+        )
+    return findings
+
+
 # ---- rule registry --------------------------------------------------------
 
 RuleFn = Callable[[str, str], List[Finding]]
@@ -452,7 +496,7 @@ ALL_RULES: List[Rule] = [
     Rule(
         id="ESC-008",
         severity=Severity.MEDIUM,
-        description="Hidden-content marker (HTML comment with instruction words, or zero-width chars).",
+        description="Hidden-content marker (HTML comment with instruction words, or zero-width or private-use chars).",
         check=_check_hidden,
     ),
     Rule(
@@ -466,5 +510,11 @@ ALL_RULES: List[Rule] = [
         severity=Severity.INFO,
         description="Bare sentinel-token exposure in prose (endoftext / eot_id / INST).",
         check=_check_sentinel,
+    ),
+    Rule(
+        id="ESC-011",
+        severity=Severity.HIGH,
+        description="Invisible text (Unicode tag characters) or bidirectional control characters.",
+        check=_check_invisible_text,
     ),
 ]

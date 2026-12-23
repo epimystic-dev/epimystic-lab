@@ -15,6 +15,7 @@ def build_report(
     strict: bool,
     include_info: bool,
     source: str = "",
+    incomplete: Iterable[str] = (),
 ) -> dict:
     """Shape the per-file results into the lab's structured report dict.
 
@@ -33,14 +34,20 @@ def build_report(
     edit; the CLI threads the scanned path in. Added 2026-10-16 as the
     fifth additive-only case in the campaign (after licensechain
     2026-10-10, aicontribcheck 2026-10-13, skillcheck 2026-10-14,
-    delegcheck 2026-10-15).
+    delegcheck 2026-10-15). `incomplete` lists what the scan left out; like a
+    file with an error it rules out the verdict healthy.
     """
+    incomplete = list(incomplete)
     files_scanned = sum(1 for r in results if r.error is None)
+    files_errored = len(results) - files_scanned
     all_findings: List[Finding] = []
     for r in results:
         all_findings.extend(r.findings)
     visible = [f for f in all_findings if include_info or f.severity != Severity.INFO]
-    verdict, exit_code = rollup_verdict(files_scanned, all_findings, strict)
+    verdict, exit_code = rollup_verdict(
+        files_scanned, all_findings, strict,
+        unread=files_errored > 0 or bool(incomplete),
+    )
     # summary is authoritative over the full finding set regardless of
     # include_info, matching the convention used by skillcheck 0.3.0 and
     # delegcheck 0.3.0: a CI consumer checking summary.total_findings sees
@@ -58,7 +65,7 @@ def build_report(
         "verdict": verdict.value,
         "exit_code": exit_code,
         "files_scanned": files_scanned,
-        "files_errored": sum(1 for r in results if r.error is not None),
+        "files_errored": files_errored,
         "findings_total": len(all_findings),
         "findings_visible": len(visible),
         "summary": {
@@ -72,6 +79,7 @@ def build_report(
             for r in results
             if r.error is not None
         ],
+        "incomplete": incomplete,
     }
 
 
@@ -110,6 +118,8 @@ def render_text(report: dict) -> str:
         lines.append(f"{f['path']}:{f['line']}:{f['column']}: {f['severity']} {f['rule_id']} {f['message']}")
     for e in report["errors"]:
         lines.append(f"{e['path']}: ERROR {e['error']}")
+    for note in report["incomplete"]:
+        lines.append(f"INCOMPLETE {note}")
     lines.append(
         f"verdict: {report['verdict']} (files_scanned={report['files_scanned']}, "
         f"findings={report['findings_total']} visible={report['findings_visible']}, "

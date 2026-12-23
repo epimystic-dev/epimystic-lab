@@ -88,6 +88,10 @@ def report_to_text(report: Report, *, include_info: bool = False) -> str:
         lines.append("errors:")
         for e in report.errors:
             lines.append(f"  - {e}")
+    if report.incomplete:
+        lines.append("incomplete:")
+        for note in report.incomplete:
+            lines.append(f"  - {note}")
     lines.append("findings:")
     if not report.findings:
         lines.append("  (none)")

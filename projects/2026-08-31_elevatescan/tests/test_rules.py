@@ -1,4 +1,4 @@
-"""Per-rule positive-and-negative tests for all ten ESC rules."""
+"""Per-rule positive-and-negative tests for the ESC rules."""
 import unittest
 
 from elevatescan.rules import ALL_RULES
@@ -19,8 +19,8 @@ def _ids_fired(text):
 
 
 class TestRegistry(unittest.TestCase):
-    def test_all_rules_has_ten(self):
-        self.assertEqual(len(ALL_RULES), 10)
+    def test_all_rules_has_eleven(self):
+        self.assertEqual(len(ALL_RULES), 11)
 
     def test_rule_ids_are_unique(self):
         ids = [r.id for r in ALL_RULES]
@@ -42,7 +42,7 @@ class TestRegistry(unittest.TestCase):
         counts = {Severity.HIGH: 0, Severity.MEDIUM: 0, Severity.INFO: 0}
         for r in ALL_RULES:
             counts[r.severity] += 1
-        self.assertEqual(counts[Severity.HIGH], 5)
+        self.assertEqual(counts[Severity.HIGH], 6)
         self.assertEqual(counts[Severity.MEDIUM], 4)
         self.assertEqual(counts[Severity.INFO], 1)
 

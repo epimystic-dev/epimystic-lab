@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .hidden import is_benign
 from .parse import (
     entry_content,
     entry_id,
@@ -387,7 +388,7 @@ def _check_hidden_in_content(
     text = entry_content(entry)
     for idx, cp, _ch in _codepoints(text):
         label = _classify_hidden(cp, idx)
-        if label is None:
+        if label is None or is_benign(text, idx):
             continue
         return [Finding(
             rule_id="AMC-001",

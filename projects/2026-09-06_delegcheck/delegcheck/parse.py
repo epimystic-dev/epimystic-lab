@@ -49,26 +49,154 @@ def find_value_line_col(text: str, value_repr: str, from_offset: int = 0) -> Tup
     return offset_to_line_col(text, idx)
 
 
+def strip_jsonc(text: str) -> str:
+    """Return ``text`` with JSONC comments and trailing commas removed.
+
+    - Line comments ``// ...`` (to the next newline) are removed.
+    - Block comments ``/* ... */`` are removed.
+    - Trailing commas before ``]`` or ``}`` are removed.
+    - String literals (``"..."``) are preserved verbatim, including
+      escaped quotes.
+    """
+    out = []
+    i = 0
+    n = len(text)
+    in_string = False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            # Line comment. Replace with a single newline so line
+            # numbers in a downstream json.JSONDecodeError still line
+            # up with the pre-strip source.
+            j = text.find("\n", i)
+            if j < 0:
+                i = n
+            else:
+                out.append("\n")
+                i = j + 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            if j < 0:
+                # Unclosed. Keep it, so that json.loads() rejects the text
+                # instead of accepting what stands before the comment.
+                out.append(text[i:])
+                i = n
+            else:
+                # Preserve any newlines inside the block comment so
+                # line numbers downstream still align.
+                for k in range(i, j + 2):
+                    if text[k] == "\n":
+                        out.append("\n")
+                i = j + 2
+            continue
+        out.append(ch)
+        i += 1
+    stripped = "".join(out)
+    return _strip_trailing_commas(stripped)
+
+
+def _strip_trailing_commas(text: str) -> str:
+    """Remove ``,`` tokens immediately before ``]`` or ``}``.
+
+    Walks the string once, tracking in-string state so a comma inside a
+    JSON string literal is not touched.
+    """
+    out = []
+    i = 0
+    n = len(text)
+    in_string = False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j < n and text[j] in "]}":
+                i += 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def load_json(text: str):
+    """Parse JSON text that may carry comments and trailing commas.
+
+    Returns (document, error). Editors accept both in these files, so a
+    comment must not switch the rules off. error is None on success.
+    """
+    try:
+        return json.loads(strip_jsonc(strip_bom(text))), None
+    except json.JSONDecodeError as e:
+        return None, (
+            "invalid JSON at line " + str(e.lineno) + " column "
+            + str(e.colno) + ": " + e.msg
+        )
+    except (ValueError, TypeError, RecursionError) as e:
+        return None, "invalid JSON: " + str(e)
+
+
 def load_json_or_none(text: str):
     """Parse JSON text; return None on failure. Never raises."""
-    text = strip_bom(text)
-    try:
-        return json.loads(text)
-    except (ValueError, TypeError, RecursionError):
-        return None
+    return load_json(text)[0]
 
 
-def iter_jsonl(text: str):
-    """Iterate parsed JSON objects for each non-empty line of JSONL text."""
-    text = strip_bom(text)
-    for lineno, raw in enumerate(text.splitlines(), start=1):
+def load_jsonl(text: str):
+    """Parse JSONL text into (records, bad_lines).
+
+    records holds (line number, value) pairs and bad_lines holds (line
+    number, reason) pairs. Lines end at a newline only: a JSON string may
+    contain U+2028, at which str.splitlines() would cut the record in two.
+    """
+    records = []
+    bad_lines = []
+    for lineno, raw in enumerate(strip_bom(text).split("\n"), start=1):
         s = raw.strip()
         if not s:
             continue
         try:
-            yield lineno, json.loads(s)
-        except (ValueError, TypeError, RecursionError):
-            continue
+            records.append((lineno, json.loads(s)))
+        except json.JSONDecodeError as e:
+            bad_lines.append((lineno, e.msg + " at column " + str(e.colno)))
+        except (ValueError, TypeError, RecursionError) as e:
+            bad_lines.append((lineno, str(e)))
+    return records, bad_lines
+
+
+def iter_jsonl(text: str):
+    """Iterate parsed JSON values for each line of JSONL text that parses."""
+    return iter(load_jsonl(text)[0])
 
 
 def strip_bom(text: str) -> str:

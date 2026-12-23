@@ -73,6 +73,8 @@ def render_text(result: ScanResult, verdict: Verdict, options: Options,
     )
     for e in result.errors:
         err.write(_visible(f"pjhookcheck: error: {e}") + "\n")
+    for note in result.incomplete:
+        err.write(_visible(f"pjhookcheck: incomplete: {note}") + "\n")
     err.write(f"pjhookcheck: verdict={verdict.value}\n")
 
 
@@ -97,6 +99,7 @@ def render_json(result: ScanResult, verdict: Verdict, options: Options,
             if not (f.severity is Severity.INFO and not options.include_info)
         ],
         "errors": list(result.errors),
+        "incomplete": list(result.incomplete),
     }
     out.write(json.dumps(doc, indent=2, sort_keys=True))
     out.write("\n")

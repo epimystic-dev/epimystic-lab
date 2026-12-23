@@ -1,8 +1,9 @@
 """Rule engine for skillcheck.
 
 Given the text of a skill file, apply the PATTERNS library and emit a list
-of Finding entries. Also implements two structural rules (SKILLCHECK-009 --
-undeclared capabilities) that operate on the whole file rather than the
+of Finding entries. Also reports hidden characters (part of SKILLCHECK-005,
+and SKILLCHECK-011) and implements a structural rule (SKILLCHECK-009 --
+undeclared capabilities) that operates on the whole file rather than the
 regex library.
 
 Deterministic (findings sorted by severity, file, line, column, rule).
@@ -13,7 +14,9 @@ from __future__ import annotations
 import re
 from typing import Iterable, List, Optional, Set, Tuple
 
+from skillcheck.hidden import decode_tags, hidden_runs
 from skillcheck.patterns import PATTERNS
+from skillcheck.report import _visible
 from skillcheck.verdict import Finding, Severity
 
 
@@ -28,6 +31,7 @@ RULES = {
     "SKILLCHECK-008": ("filesystem archive exfiltration", Severity.HIGH),
     "SKILLCHECK-009": ("skill file declares no capabilities / allowed-tools", Severity.INFO),
     "SKILLCHECK-010": ("suspicious external URL reference", Severity.MEDIUM),
+    "SKILLCHECK-011": ("private-use character without a defined meaning", Severity.MEDIUM),
 }
 
 
@@ -121,8 +125,64 @@ def _dedupe(findings: List[Finding]) -> List[Finding]:
     return out
 
 
+_DECODED_MAX = 80
+
+
+def _hidden_message(run: str, kind: str) -> str:
+    if kind == "private-use":
+        return "private-use character, which has no defined meaning or appearance"
+    if kind != "tag":
+        return "invisible / bidi-override / zero-width control character"
+    decoded = _visible(decode_tags(run)[:_DECODED_MAX])
+    if not decoded:
+        return "invisible Unicode tag characters"
+    return "text hidden in invisible Unicode tag characters: " + decoded
+
+
+def _hidden_findings(text: str, path: str) -> List[Finding]:
+    """Characters a reader cannot see.
+
+    The kind "control" is left out, because form feeds are common in plain
+    text documents. Private-use characters are often icons that fill a line,
+    so they are reported once per line.
+    """
+    findings: List[Finding] = []
+    private_use_line = 0
+    # The runs come in text order, so the line is counted on from the previous
+    # run. A file can hold a very large number of these characters.
+    line, line_start, counted = 1, 0, 0
+    excerpt_line, excerpt = 0, ""
+    for start, length, kind in hidden_runs(text):
+        if kind == "control":
+            continue
+        rule_id = "SKILLCHECK-011" if kind == "private-use" else "SKILLCHECK-005"
+        newlines = text.count("\n", counted, start)
+        if newlines:
+            line += newlines
+            line_start = text.rfind("\n", counted, start) + 1
+        counted = start
+        if kind == "private-use":
+            if line == private_use_line:
+                continue
+            private_use_line = line
+        if line != excerpt_line:
+            excerpt_line, excerpt = line, _excerpt(text, start, start + length)
+        findings.append(
+            Finding(
+                rule_id=rule_id,
+                severity=RULES[rule_id][1],
+                file=path,
+                line=line,
+                column=start - line_start + 1,
+                excerpt=excerpt,
+                message=_hidden_message(text[start:start + length], kind),
+            )
+        )
+    return findings
+
+
 def evaluate_text(text: str, path: str) -> List[Finding]:
-    """Apply the regex-driven pattern library to `text` and return findings."""
+    """Apply the pattern library and the hidden-character check to `text`."""
     findings: List[Finding] = []
     for pattern in PATTERNS:
         for m in pattern.regex.finditer(text):
@@ -138,6 +198,7 @@ def evaluate_text(text: str, path: str) -> List[Finding]:
                     message=pattern.message,
                 )
             )
+    findings.extend(_hidden_findings(text, path))
     findings = _dedupe(findings)
     findings.sort(key=Finding.sort_key)
     return findings

@@ -118,6 +118,8 @@ def format_summary_text(
         lines.append("NOTE " + note)
     for error in result.errors:
         lines.append("ERROR " + error)
+    for note in result.incomplete:
+        lines.append("INCOMPLETE " + note)
     return "\n".join(_visible(line) for line in lines) + "\n"
 
 
@@ -180,6 +182,7 @@ def format_json(
         },
         "findings": [finding_to_dict(f, show_matches=show_matches) for f in visible],
         "errors": list(result.errors),
+        "incomplete": list(result.incomplete),
         "notes": list(result.notes),
     }
     return json.dumps(payload, sort_keys=True, indent=2) + "\n"

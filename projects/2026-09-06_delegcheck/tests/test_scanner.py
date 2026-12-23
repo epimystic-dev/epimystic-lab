@@ -160,7 +160,7 @@ class TestScanFile(unittest.TestCase):
             p = t.write("a.json", "not json at all")
             findings, err = scan_file(p)
             self.assertEqual(findings, [])
-            self.assertIsNone(err)
+            self.assertIn("invalid JSON at line 1 column 1", err)
 
     def test_disabled_rule_suppressed(self):
         with _TmpTree() as t:

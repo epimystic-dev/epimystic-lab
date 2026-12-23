@@ -4,7 +4,7 @@
 # oraclecheck.report, which stamps `version` onto the 0.3.0 JSON top-level
 # shape) can `from oraclecheck import __version__` without tripping the
 # half-initialized-package import ordering.
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from oraclecheck.types import Finding, Severity, Verdict, ScanResult, RuleSpec
 from oraclecheck.rules import ALL_RULES, RULE_REGISTRY, evaluate_module
