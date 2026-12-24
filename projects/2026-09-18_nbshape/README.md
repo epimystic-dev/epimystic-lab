@@ -83,7 +83,7 @@ Findings roll up into one verdict, and the verdict maps to the exit code:
 
 - Any HIGH -> `unhealthy` (exit 2)
 - Any MEDIUM, no HIGH -> `needs-attention` (exit 1)
-- A file could not be scored, or was left out at `--max-files` -> `unknown` (exit 1; exit 2 with `--strict`)
+- A file could not be scored or was left out at `--max-files`, a folder could not be listed, or a cell exceeded a limit of the Python parser -> `unknown` (exit 1; exit 2 with `--strict`)
 - INFO only -> `healthy` (exit 0), or `needs-attention` (exit 1) with `--strict`
 - No findings, every file scored -> `healthy` (exit 0)
 - No files found at all -> `unknown` (exit 1; exit 2 with `--strict`)
@@ -184,7 +184,10 @@ cell keeps its Python body; a `%%bash` or `%%writefile` cell does not have one.
 When a cell still does not parse, NBK-006 and NBK-012 fall back to regular
 expressions for that cell and **NBK-015 says so out loud**. That INFO finding is
 not filler - it is the disclosure that nbshape's coverage is not uniform across
-a file.
+a file. If the parser gives up on a cell because its code is nested too deeply or
+contains an integer of more than 4,300 digits, the cell may still be valid Python: it
+is also listed in `incomplete`, and a healthy run becomes `unknown`. The limits
+differ between Python versions.
 
 **The entropy scan is mime-bundle aware.** `image/png`, `image/jpeg` and
 `application/pdf` output values are base64 blobs that are long and high-entropy
@@ -343,11 +346,23 @@ service.
 ## Changes in 0.5.0
 
 - A very long expression in a cell, some 30,000 terms, no longer ends the
-  interpreter on Python 3.10. The cell is analysed, or NBK-015 reports it.
+  interpreter on Python 3.10. The cell is analysed, or reported.
+- A cell that is nested too deeply for the parser, or contains an integer with more
+  digits than it accepts, is listed in `incomplete`, and `healthy` becomes `unknown`
+  (exit 1; exit 2 with `--strict`). Before, only the hidden NBK-015 mentioned it.
 - JSON nested deeper than 256 levels is not read, on every Python version, and
   the notebook is `unknown`. Before, the limit depended on the Python version.
+- A folder that cannot be listed is reported, and `healthy` becomes `unknown` (exit 1;
+  exit 2 with `--strict`). Before, it was skipped without a word.
+  Symbolic links to folders are not followed. A folder that a Windows junction leads
+  to is read once. If a closed folder is expected, name the files instead of the
+  folder.
+- A notebook whose check fails unexpectedly is `unknown`, and the other notebooks are
+  still scored. Before, the run ended there, or the rule that failed was left out
+  without a word.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for warnings only.
+  with a traceback and exit code 1, the code for warnings only. The exit code is 2
+  even if stderr is closed.
 
 ## Changes in 0.4.0
 

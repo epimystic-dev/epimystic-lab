@@ -64,7 +64,7 @@ Exit codes follow the lab's Convention B (severity-tiered rollup):
 |---|---|
 | `healthy` | 0 |
 | `needs-attention` | 1 |
-| `unhealthy` (any HIGH, which includes `RNV-000`: a path that does not exist, or a file that cannot be read or parsed) | 2 |
+| `unhealthy` (any HIGH, which includes `RNV-000`: a path that does not exist, a file or folder that cannot be read, or a file that cannot be parsed or checked) | 2 |
 | `unknown` (no files scanned) | 1 (or 2 under `--strict`) |
 
 An internal error exits with 2 and one line on stderr, as does a usage error.
@@ -132,6 +132,13 @@ The suite covers package-surface invariants (the shared contract: `__version__`,
   for a number with more digits than Python converts.
 - One leading byte-order mark is accepted. Before, such a file was rejected as
   invalid JSON.
+- A folder that cannot be listed is a HIGH finding `RNV-000` that names it.
+  Before, it was skipped without a word.
+  If that is expected, name the files instead of the folder.
+- Symbolic links to folders are not followed. A folder that a Windows junction
+  leads to is read once.
+- A file whose check fails unexpectedly is a HIGH finding `RNV-000` too, and the
+  other files are still checked. Before, the run ended there.
 
 ## Changes in 0.3.0
 

@@ -101,6 +101,9 @@ Exit codes:
 
 - An internal error ends with exit code `2` and one line on stderr. Before,
   it ended with a traceback and `1`, the code for warnings.
+- A file that cannot be read or checked, for whatever reason, is named on
+  stderr and makes the exit code `2`; the other files are still checked, and
+  the line `no findings` is left out.
 - Python 3.9 or newer is required, because the version of setuptools that
   the package now needs does not run on 3.8.
 

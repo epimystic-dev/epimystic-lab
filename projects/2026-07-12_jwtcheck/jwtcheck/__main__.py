@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import List, Sequence
@@ -177,6 +179,15 @@ def _emit_json(
     stream.write("\n")
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return "%s: %s" % (type(exc).__name__, text)
+
+
 def run(argv: Sequence[str], stdout=None, stderr=None) -> int:
     stdout = stdout if stdout is not None else sys.stdout
     stderr = stderr if stderr is not None else sys.stderr
@@ -191,18 +202,22 @@ def run(argv: Sequence[str], stdout=None, stderr=None) -> int:
 
     for raw in ns.paths:
         p = Path(raw)
-        if not p.exists():
-            stderr.write(f"jwtcheck: {p}: no such file\n")
-            io_error = True
-            continue
-        if p.is_dir():
-            stderr.write(f"jwtcheck: {p}: is a directory (pass a file path)\n")
-            io_error = True
-            continue
+        # Whatever happens to one file, the others are still audited.
         try:
-            findings = audit_file(p, extra_secret_keys=ns.extra_secret_key)
+            # Path.exists() would answer False for a file in a closed folder.
+            if stat.S_ISDIR(os.stat(raw).st_mode):
+                problem = "is a directory (pass a file path)"
+            else:
+                problem = None
+                findings = audit_file(p, extra_secret_keys=ns.extra_secret_key)
+        except (FileNotFoundError, NotADirectoryError):
+            problem = "no such file"
         except OSError as exc:
-            stderr.write(f"jwtcheck: {p}: {exc}\n")
+            problem = str(exc)
+        except Exception as exc:
+            problem = f"cannot be audited: {_reason(exc)}"
+        if problem is not None:
+            stderr.write(f"jwtcheck: {p}: {problem}\n")
             io_error = True
             continue
         files_scanned += 1
@@ -234,8 +249,12 @@ def main() -> None:
     try:
         code = run(sys.argv[1:])
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("jwtcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        try:
+            sys.stderr.write("jwtcheck: internal error: %s\n" % _reason(exc))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            sys.stderr = None
         code = _EXIT_ERROR
     sys.exit(code)
 

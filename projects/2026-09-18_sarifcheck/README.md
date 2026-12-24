@@ -39,7 +39,7 @@ it as a command:
 
 ### Usage
 
-    python -m sarifcheck [PATH ...] [options]
+    python -m sarifcheck [PATH] [options]
 
 `PATH` may be a `.sarif` / `.sarif.json` file or a directory, which is walked
 for those extensions.
@@ -60,10 +60,15 @@ for those extensions.
 | Code | Meaning |
 |---|---|
 | 0 | `healthy` - no findings at or above the active severity filter |
-| 1 | `needs-attention` - MEDIUM findings only |
+| 1 | `needs-attention` - MEDIUM findings, no HIGH |
 | 1 | `unknown` - no file found, `--max-files` left files out, or a run references external property files; exit 2 with `--strict` |
-| 2 | `unhealthy` - at least one HIGH finding, or the input could not be read |
+| 2 | `unhealthy` - at least one HIGH finding |
+| 2 | `unknown` - a file could not be read or checked, or a folder could not be listed, and there is no HIGH or MEDIUM finding |
 | 2 | invalid command line, or an internal error |
+
+HIGH and MEDIUM findings outrank `unknown`: beside a MEDIUM finding, a file that could
+not be read leaves the verdict at `needs-attention` (exit 1). The report still names it
+under `errors`.
 
 Findings go to **stdout**; all labels, summaries and diagnostics go to
 **stderr**, so `python -m sarifcheck --json x.sarif | jq` is safe.
@@ -118,7 +123,7 @@ the URL it came from:
 
 If your consumer differs, override rather than forking:
 
-    python -m sarifcheck results.sarif --limit results_per_run=5000
+    python -m sarifcheck results.sarif --limit max_results_per_run=5000
 
 ## Honest scope
 
@@ -190,8 +195,15 @@ scanner or platform named above.
   line and column. Before, the limit was that of the running Python.
 - A `--limits-file` that is nested too deeply is a usage error (exit 2) instead of
   a traceback.
+- A folder that cannot be listed is reported like a file that cannot be read: without
+  HIGH or MEDIUM findings, `unknown` and exit 2. Before, it was skipped without a word.
+  Symbolic links to folders are not followed. A folder that a Windows junction leads to
+  is read once. If a closed folder is expected, name the files instead of the folder.
+- The same holds for a file whose check fails unexpectedly, and the other files are
+  still checked. Before, the run ended there.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for warnings only.
+  with a traceback and exit code 1, the code for warnings only. The exit code is 2
+  even if stderr is closed.
 
 ## Changes in 0.2.0
 

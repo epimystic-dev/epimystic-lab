@@ -351,6 +351,25 @@ class TestDEL009Cycle(unittest.TestCase):
         f = _run_only(obj, "DEL-009")
         self.assertEqual(f, [])
 
+    def test_a_chain_longer_than_python_can_recurse(self):
+        edges = [{"from": "n%d" % i, "to": "n%d" % (i + 1)} for i in range(5000)]
+        self.assertEqual(_run_only({"delegations": edges}, "DEL-009"), [])
+        edges.append({"from": "n5000", "to": "n0"})
+        f = _run_only({"delegations": edges}, "DEL-009")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].snippet.startswith("n0 -> n1 -> "))
+        self.assertIn(" -> n9 -> ... 4982 more ... -> n4992 -> ", f[0].snippet)
+        self.assertTrue(f[0].snippet.endswith(" -> n4999 -> n5000 -> n0"))
+
+    def test_edges_are_followed_in_the_order_of_the_file(self):
+        edges, expected = [], []
+        for i in range(10):
+            a, b, c = "a%d" % i, "b%d" % i, "c%d" % i
+            edges += [{"from": f, "to": t} for f, t in ((a, b), (a, c), (b, c), (c, b))]
+            expected.append(" -> ".join((b, c, b)))
+        f = _run_only({"delegations": edges}, "DEL-009")
+        self.assertEqual([x.snippet for x in f], expected)
+
     def test_empty_clean(self):
         f = _run_only({"delegations": []}, "DEL-009")
         self.assertEqual(f, [])

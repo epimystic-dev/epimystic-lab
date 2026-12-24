@@ -53,7 +53,7 @@ Findings roll up into a single **verdict**:
 - Any MEDIUM (no HIGH) -> `needs-attention` (exit 1)
 - INFO only + files scanned -> `healthy` (default) or `needs-attention` (`--strict`)
 - No findings + files scanned -> `healthy` (exit 0)
-- A file that cannot be read -> `unhealthy` (exit 2)
+- A file that is damaged or cannot be read or checked, or a folder that cannot be listed -> `unhealthy` (exit 2)
 - No files scanned -> `unknown` (exit 1 default, exit 2 `--strict`)
 - A file read only in part, or files left out, no HIGH or MEDIUM -> `unknown`
 - Path does not exist, or an internal error -> stderr + exit 2
@@ -143,10 +143,22 @@ verdict-based exit code, `--json` for CI, honest about scope and limits.
   `*.yml` by default. It does not sniff binary, does not follow imports, does
   not decode base64, does not fetch URLs, does not execute anything.
 - **Encodings.** A file is read as UTF-8, or as UTF-16 or UTF-32 if it starts
-  with that byte-order mark. A damaged file of that kind counts as unreadable.
-  An undamaged one is also searched as UTF-8, so that a mark in front of a
-  plain text hides nothing. In other text the bytes that are not valid UTF-8 are
-  replaced, so that one stray byte hides nothing either.
+  with that byte-order mark. Such a file is also searched as UTF-8, so that a
+  mark in front of a plain text hides nothing. If it is damaged, for example cut
+  in the middle of a character, that is an error like an unreadable file, and
+  what can be read of it is still searched. Damage is noticed only if the bytes
+  are not valid in the encoding that the mark names. In UTF-16, a text whose mark
+  names the wrong byte order, or that lost an even number of bytes, is usually
+  still valid, and the damage is not reported. The unrelated characters that a mark
+  makes of a text in another encoding can cause findings of their own. A UTF-16
+  mark that does not fit is ignored if valid UTF-8 without a zero byte follows.
+  Bytes of other text that are not valid UTF-8 are read as latin-1, so that one
+  stray byte hides nothing either.
+  In the search as UTF-8, private-use characters (ESC-008) count only if valid
+  UTF-8 without a zero byte follows the mark, because common Chinese words in
+  UTF-16 contain the same bytes. A few rare pairs of Chinese characters in UTF-16,
+  among common characters only in big-endian order, contain the bytes of a
+  zero-width or bidirectional character and give a false ESC-008 or ESC-011.
 - **Per-file byte cap** (default 1 MiB) and **per-run file cap** (default
   1000) are hard bounds. A longer file is searched up to the cap. Content
   beyond either cap is listed in `incomplete`, and the verdict is then not
@@ -176,11 +188,18 @@ institutions, or any AI vendor or product.
 - Files in UTF-16 or UTF-32 with a byte-order mark, which some Windows programs
   write, are decoded and searched. Before, they were read as latin-1, so that no
   rule could match, and the verdict was `healthy`.
-- Such a file that is damaged cannot be read: `unhealthy` (exit 2).
+- Such a file that is damaged means `unhealthy` (exit 2). What can be read of it is
+  searched.
 - One byte that is not valid UTF-8 no longer hides invisible characters. Before,
   it made the tool read the whole file as latin-1, where they look like letters.
+- A folder that cannot be listed means `unhealthy` (exit 2). Before, it was skipped
+  without a word.
+  Symbolic links to folders are not followed. A folder that a Windows junction leads
+  to is read once. If a closed folder is expected, name the files instead of the
+  folder.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for warnings only.
+  with a traceback and exit code 1, the code for warnings only. The exit code is 2
+  even if stderr is closed.
 
 ## Changes in 0.4.0
 

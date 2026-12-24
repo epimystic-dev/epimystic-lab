@@ -53,6 +53,8 @@ Exit codes:
 | 2 | Errors, I/O / parse failure, or an internal error |
 
 An internal error prints one line on stderr. Before 0.2.1 it ended with `1`.
+Also since 0.2.1, a file that cannot be audited, for whatever reason, is named
+on stderr and makes the exit code `2`; the other files are still audited.
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width
 space in a path or a Cyrillic letter in a key prints as `<U+200B>` or

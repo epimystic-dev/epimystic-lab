@@ -59,12 +59,34 @@ def _match_name(entry: str) -> Optional[str]:
     return None
 
 
-def discover_policy_files(root: str) -> List[Tuple[str, str]]:
+def _refusal(path: str) -> Optional[str]:
+    """Why the system does not say what `path` is; None if it is not there.
+
+    os.path.isfile() and os.path.isdir() answer False in both cases.
+    """
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        return f"stat failed: {exc}"
+    return None
+
+
+def discover_policy_files(
+    root: str, locked: Optional[List[Tuple[str, str]]] = None
+) -> List[Tuple[str, str]]:
     """Return (kind, absolute_path) tuples for policy files in root.
 
     If `root` is a file, treat it as a single scan target (kind guessed
     from its name, falling back to "unknown"). Deterministic order.
+
+    Folders that should be searched but cannot be are appended to `locked`
+    as (absolute_path, reason), and so is `root` if it holds more than
+    MAX_FILES policy files.
     """
+    if locked is None:
+        locked = []
     if os.path.isfile(root):
         kind = _match_name(os.path.basename(root)) or "unknown"
         return [(kind, os.path.abspath(root))]
@@ -74,14 +96,23 @@ def discover_policy_files(root: str) -> List[Tuple[str, str]]:
 
     out: List[Tuple[str, str]] = []
     seen: set = set()
+    left_out: List[str] = []
 
     for subdir in _SEARCH_DIRS:
         d = os.path.join(root, subdir) if subdir else root
+        folder = os.path.abspath(d)
         if not os.path.isdir(d):
+            reason = _refusal(d)
+            # What lies in a folder that is reported needs no line of its own.
+            if reason and not any(
+                folder.startswith(os.path.join(p, "")) for p, _ in locked
+            ):
+                locked.append((folder, reason))
             continue
         try:
             entries = sorted(os.listdir(d))
-        except OSError:
+        except OSError as exc:
+            locked.append((folder, f"list failed: {exc}"))
             continue
         for entry in entries:
             kind = _match_name(entry)
@@ -90,12 +121,21 @@ def discover_policy_files(root: str) -> List[Tuple[str, str]]:
             path = os.path.abspath(os.path.join(d, entry))
             if path in seen:
                 continue
-            if not os.path.isfile(path):
+            # A file that the system refuses to describe is kept, so that
+            # read_policy_file() gives the reason.
+            if not os.path.isfile(path) and _refusal(path) is None:
                 continue
             seen.add(path)
-            out.append((kind, path))
-            if len(out) >= MAX_FILES:
-                return out
+            if len(out) < MAX_FILES:
+                out.append((kind, path))
+            else:
+                left_out.append(path)
+    if left_out:
+        locked.append((
+            os.path.abspath(root),
+            f"more than {MAX_FILES} policy files: {len(left_out)} not read, "
+            f"the first is {left_out[0]}",
+        ))
     return out
 
 

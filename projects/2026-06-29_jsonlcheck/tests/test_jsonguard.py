@@ -27,6 +27,11 @@ class JsonGuardTest(unittest.TestCase):
                 self.assertIsNone(position(document, 3))
                 self.assertEqual(position(document, 2), document.rindex("["))
 
+    def test_bytes_in_every_encoding_that_json_reads(self):
+        for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-32"):
+            with self.subTest(encoding=encoding):
+                self.assertEqual(_jsonguard.loads('["\u00e9"]'.encode(encoding)), ["\u00e9"])
+
     def test_a_long_string_with_escapes_needs_little_memory(self):
         text = json.dumps(['say "yes"\n' * 50000])
         tracemalloc.start()

@@ -435,6 +435,16 @@ def parse_python(source: str) -> Tuple[Optional[ast.AST], Optional[str]]:
         return None, type(exc).__name__ + ": " + short(exc, 90)
 
 
+# Limits of the parser that Python reports as a SyntaxError. The wording differs a
+# little between versions, and 3.10 and 3.11 put "f-string: " in front.
+_PARSER_LIMITS = (
+    "too many nested ",
+    "too many levels of indentation",
+    "expressions nested too deeply",
+    "Exceeds the limit (",
+)
+
+
 @dataclass
 class CellCode:
     """A cell's source in every form the rules need."""
@@ -448,6 +458,14 @@ class CellCode:
     @property
     def ast_available(self) -> bool:
         return self.tree is not None
+
+    @property
+    def parser_gave_up(self) -> bool:
+        """True when the parser hit a limit of its own. Such a cell can be valid Python."""
+        error = self.parse_error or ""
+        if error.startswith(("RecursionError", "MemoryError")):
+            return True
+        return error.startswith("SyntaxError") and any(part in error for part in _PARSER_LIMITS)
 
 
 def prepare_cell(cell: CellView) -> CellCode:

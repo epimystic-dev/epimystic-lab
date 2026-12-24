@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import Iterable
 
+from ._walk import walk
 from .parse import load_text
 from .rules import run_all
 from .types import Finding, Options, ScanResult, Severity, Verdict
@@ -45,6 +46,34 @@ def scan_text(
     return r
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
+def _not_checked(path: str, problem: str, reason: str) -> ScanResult:
+    """The result for a file or a folder that could not be checked."""
+    return ScanResult(
+        findings=[Finding(
+            rule_id="AMC-000",
+            severity=Severity.HIGH,
+            message=problem + ": " + reason,
+            entry_id="",
+            pointer="<root>",
+            path=path,
+            hint="",
+        )],
+        files_scanned=0,
+        entries_scanned=0,
+        verdict=Verdict.UNHEALTHY,
+        error=reason,
+    )
+
+
 def scan_file(path: str, options: Options) -> ScanResult:
     """Scan one file. Returns a ScanResult; IO errors become a single
     HIGH finding so the verdict rollup stays uniform.
@@ -52,25 +81,14 @@ def scan_file(path: str, options: Options) -> ScanResult:
     try:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
+        return scan_text(content, path, options)
     except (OSError, UnicodeDecodeError) as e:
         # A binary or non-UTF-8 file is unreadable input, reported as a finding like any other
         # unreadable file rather than as a traceback.
-        return ScanResult(
-            findings=[Finding(
-                rule_id="AMC-000",
-                severity=Severity.HIGH,
-                message="cannot read file: " + str(e),
-                entry_id="",
-                pointer="<root>",
-                path=path,
-                hint="",
-            )],
-            files_scanned=0,
-            entries_scanned=0,
-            verdict=Verdict.UNHEALTHY,
-            error=str(e),
-        )
-    return scan_text(content, path, options)
+        return _not_checked(path, "cannot read file", str(e))
+    except Exception as e:
+        # Whatever happens to one file, the others are still checked.
+        return _not_checked(path, "cannot check file", _reason(e))
 
 
 def scan_paths(
@@ -78,9 +96,16 @@ def scan_paths(
 ) -> ScanResult:
     """Scan every path, merging into one ScanResult."""
     merged = ScanResult()
+
+    def locked(e: OSError) -> None:
+        # Without this, a folder that cannot be listed would be skipped in silence.
+        merged.findings.extend(
+            _not_checked(e.filename, "cannot list folder", str(e)).findings
+        )
+
     for p in paths:
         if os.path.isdir(p):
-            for root, _dirs, files in os.walk(p):
+            for root, _dirs, files in walk(p, locked):
                 for name in files:
                     if name.endswith(_EXTENSIONS):
                         r = scan_file(os.path.join(root, name), options)

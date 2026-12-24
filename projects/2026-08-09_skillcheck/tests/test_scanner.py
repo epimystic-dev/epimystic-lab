@@ -139,7 +139,8 @@ class TestReadSkillFile(unittest.TestCase):
 
     def test_latin1_fallback_on_invalid_utf8(self):
         with tempfile.NamedTemporaryFile("wb", delete=False) as f:
-            f.write(b"\xff\xfe\xfd caf\xe9\n")
+            # Not FF FE in front: that is the byte-order mark of UTF-16.
+            f.write(b"\xfd\xfe\xff caf\xe9\n")
             p = f.name
         try:
             text, err = read_skill_file(p)

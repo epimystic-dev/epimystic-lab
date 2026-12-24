@@ -213,8 +213,16 @@ end-to-end.
   Python 3.10 a chain of some 30,000 terms ended the interpreter itself.
 - A null byte in a test file is reported as `syntax error` on every Python version.
   Before, it ended the run with a traceback on Python 3.10.
+- A folder that cannot be listed is listed in `errors`, and `healthy` becomes
+  `unknown` (exit 1; exit 2 with `--strict`). Before, it was skipped without a word.
+  Symbolic links to folders are not followed. A folder that a Windows junction leads
+  to is read once. If a closed folder is expected, name the files instead of the
+  folder.
+- A file whose check fails unexpectedly is an error of that file too, and the other
+  files are still judged.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for warnings only.
+  with a traceback and exit code 1, the code for warnings only. The exit code is 2
+  even if stderr is closed.
 
 ## Changes in 0.4.0
 

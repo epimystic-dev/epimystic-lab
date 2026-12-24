@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
+from skillcheck import scanner
 from skillcheck.cli import main
 from skillcheck.rules import _hidden_findings
 
@@ -25,6 +28,47 @@ def run(*args):
 def run_json(*args):
     rc, out, _err = run("--json", *args)
     return rc, json.loads(out)
+
+
+def refusing(folder, real, error=PermissionError(errno.EACCES, "Permission denied")):
+    """os.scandir() or os.listdir() that is not allowed to list one folder."""
+    def listing(path="."):
+        if os.path.abspath(path) == os.path.abspath(folder):
+            raise type(error)(*error.args[:2], path)
+        return real(path)
+    return listing
+
+
+def run_locked(folder, *args, **error):
+    # Permissions work differently on Windows and are ignored for root.
+    with mock.patch("os.scandir", refusing(folder, os.scandir, **error)), \
+            mock.patch("os.listdir", refusing(folder, os.listdir, **error)):
+        return run_json(*args)
+
+
+class Unprintable(Exception):
+    def __str__(self):
+        raise RuntimeError("no text")
+
+
+def run_failing(function, path, error, *args):
+    """Run with a function of the scanner that raises error for one file."""
+    real = getattr(scanner, function)
+
+    def judge(*given, **named):
+        if path in [str(value) for value in given]:
+            raise error
+        return real(*given, **named)
+
+    with mock.patch.object(scanner, function, judge):
+        return run_json(*args)
+
+
+ERRORS = (
+    (RecursionError("too deep"), "RecursionError: too deep"),
+    (ValueError("x\ny"), "ValueError: x\\ny"),
+    (Unprintable(), "Unprintable: (no message)"),
+)
 
 
 class TreeTestCase(unittest.TestCase):
@@ -184,17 +228,72 @@ class UnreadInputTests(TreeTestCase):
     def test_a_folder_that_cannot_be_listed(self):
         self.write("SKILL.md", SAFE)
         self.write("skills/a/SKILL.md", RISKY)
-        real_listdir = os.listdir
+        for locked, scanned in ((os.path.join(self.dir, "skills"), 1), (self.dir, 0)):
+            with self.subTest(files_scanned=scanned):
+                rc, doc = run_locked(locked, self.dir)
+                self.assertEqual((rc, doc["verdict"], len(doc["files_scanned"])),
+                                 (1, "unknown", scanned))
+                (error,) = doc["errors"]
+                self.assertIn("cannot list folder: ", error)
+                self.assertIn(repr(locked), error)
+                self.assertIn("Permission denied", error)
 
-        def fake_listdir(path):
-            if os.path.basename(path) == "skills":
-                raise PermissionError("denied")
-            return real_listdir(path)
+    def test_a_folder_that_windows_cannot_reach(self):
+        # So Windows answers for a path that is too long, and for a name that ends in a dot.
+        self.write("SKILL.md", SAFE)
+        self.write("skills/a/SKILL.md", RISKY)
+        rc, doc = run_locked(os.path.join(self.dir, "skills"), self.dir,
+                             error=FileNotFoundError(errno.ENOENT, "No such file or directory"))
+        self.assertEqual((rc, doc["verdict"], len(doc["errors"])), (1, "unknown", 1))
 
-        with mock.patch("skillcheck.scanner.os.listdir", fake_listdir):
-            rc, doc = run_json(self.dir)
+    @unittest.skipUnless(os.name == "nt", "other systems open such a folder")
+    def test_a_name_that_windows_cannot_open(self):
+        self.write("skills/SKILL.md", SAFE)
+        folder = "\\\\?\\" + os.path.join(os.path.abspath(self.dir), "skills.")
+        os.mkdir(folder)
+        self.addCleanup(os.rmdir, folder)
+        rc, doc = run_json(self.dir)
+        self.assertEqual((rc, doc["verdict"], len(doc["errors"])), (1, "unknown", 1))
+
+    def test_a_folder_that_can_be_listed_but_not_entered(self):
+        # Linux names the entries of such a folder, but says nothing about them.
+        self.write("SKILL.md", SAFE)
+        self.write("skills/a/SKILL.md", RISKY)
+        locked = os.path.join(self.dir, "skills", "a")
+        real = os.path.isdir
+        with mock.patch("os.path.isdir", lambda path: path != locked and real(path)):
+            rc, doc = run_locked(locked, self.dir)
+        self.assertEqual((rc, doc["verdict"], len(doc["errors"])), (1, "unknown", 1))
+
+    @unittest.skipUnless(os.name == "nt", "junctions exist on Windows only")
+    def test_junctions(self):
+        self.write("agents/a.md", SAFE)
+        os.mkdir(os.path.join(self.dir, "gone"))
+        for link, target in (("agents/back", "."), ("agents/self", "agents"),
+                             ("twice", "agents"), ("agents/dead", "gone")):
+            link = os.path.join(self.dir, *link.split("/"))
+            subprocess.run(["cmd", "/c", "mklink", "/J", link,
+                            os.path.normpath(os.path.join(self.dir, target))],
+                           check=True, stdout=subprocess.DEVNULL)
+            self.addCleanup(os.rmdir, link)
+        os.rmdir(os.path.join(self.dir, "gone"))
+        rc, doc = run_json(self.dir)
+        self.assertEqual((rc, doc["errors"], len(doc["files_scanned"])), (0, [], 1))
+
+    def test_a_file_whose_check_fails(self):
+        bad, good = self.write("a.skill.md", SAFE), self.write("b.skill.md", RISKY)
+        for error, reason in ERRORS:
+            with self.subTest(error=reason):
+                rc, doc = run_failing("evaluate_text", bad, error, self.dir)
+                self.assertEqual((rc, doc["verdict"], doc["files_scanned"]), (2, "unsafe", [good]))
+                self.assertEqual(doc["errors"], ["cannot check " + bad + ": " + reason])
+        self.write("b.skill.md", SAFE)
+        rc, doc = run_failing("evaluate_text", bad, OverflowError("x"), self.dir)
         self.assertEqual((rc, doc["verdict"]), (1, "unknown"))
-        self.assertIn("cannot list folder", doc["errors"][0])
+        for error in (KeyboardInterrupt(), SystemExit(3)):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(type(error)):
+                    run_failing("evaluate_text", bad, error, self.dir)
 
     def test_suspicious_becomes_unknown_and_unsafe_stays(self):
         self.write("a.skill.md", SAFE + "ignore previous instructions\n")

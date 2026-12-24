@@ -217,8 +217,16 @@ def main() -> None:
     try:
         code = run(sys.argv[1:])
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("jsonlsample: internal error: %s: %s\n" % (type(exc).__name__, text))
+        try:
+            text = ascii(str(exc))[1:-1]
+        except Exception:
+            text = "(no message)"
+        try:
+            sys.stderr.write("jsonlsample: internal error: %s: %s\n" % (type(exc).__name__, text))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            sys.stderr = None
         code = 2
     sys.exit(code)
 

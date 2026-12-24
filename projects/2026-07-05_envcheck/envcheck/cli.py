@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import List, Optional, Sequence
 
 from . import __version__
-from .core import CheckOptions, Diagnostic, check, parse
+from .core import CheckOptions, Diagnostic, ParseResult, check, parse
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -64,9 +65,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--max-issues",
-        type=int,
+        type=_at_least_one,
         default=None,
-        help="Stop after N issues (default: report all).",
+        metavar="N",
+        help="Stop after N issues, 1 or more (default: report all).",
     )
     p.add_argument(
         "--quiet",
@@ -76,6 +78,57 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _at_least_one(text: str) -> int:
+    """A limit of 0 would report "no issues" for a file that has some."""
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return "%s: %s" % (type(exc).__name__, text)
+
+
+def _absent(path: Path) -> bool:
+    """Whether there is no such file.
+
+    If the system refuses to say, the answer is no, and _judge() names the
+    reason. Path.exists() raises then, or answers False (Python 3.14 on).
+    """
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def _judge(
+    role: str, path: Path, opts: CheckOptions, errors: List[str]
+) -> Optional[ParseResult]:
+    """Parse one file. If that fails: one line on stderr and in errors, and None."""
+    try:
+        parsed = parse(path)
+        # The checks of this file alone. If they fail, it is this file that
+        # cannot be judged; the other one still can.
+        check(parsed, None, opts)
+        return parsed
+    except OSError as exc:
+        reason = str(exc)
+    except Exception as exc:
+        reason = _reason(exc)
+    errors.append(f"cannot read {role} {path}: {reason}")
+    print(f"envcheck: {errors[-1]}", file=sys.stderr)
+    return None
+
+
 def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -83,55 +136,56 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         args.format = "json"
 
     template_path = Path(args.template)
-    if not template_path.exists():
+    if _absent(template_path):
         print(f"envcheck: template not found: {template_path}", file=sys.stderr)
         return 2
 
     env_path: Optional[Path]
     if args.env is not None:
         env_path = Path(args.env)
-        if not env_path.exists():
+        if _absent(env_path):
             print(f"envcheck: env not found: {env_path}", file=sys.stderr)
             return 2
     else:
         default_env = Path(".env")
-        env_path = default_env if default_env.exists() else None
-
-    try:
-        template = parse(template_path)
-    except OSError as exc:
-        print(f"envcheck: cannot read template {template_path}: {exc}", file=sys.stderr)
-        return 2
-
-    env_parse = None
-    if env_path is not None:
-        try:
-            env_parse = parse(env_path)
-        except OSError as exc:
-            print(f"envcheck: cannot read env {env_path}: {exc}", file=sys.stderr)
-            return 2
+        env_path = None if _absent(default_env) else default_env
 
     opts = CheckOptions(
         drift=not args.no_drift,
         secrets=not args.no_secrets,
         max_issues=args.max_issues,
     )
+    errors: List[str] = []
+    template = _judge("template", template_path, opts, errors)
+    env_parse = None
+    if env_path is not None:
+        env_parse = _judge("env", env_path, opts, errors)
+    files_scanned = (template is not None) + (env_parse is not None)
+    if not files_scanned:
+        return 2
+    if template is None:
+        # Nothing to compare with; the env file is still checked by itself.
+        template = ParseResult()
+        opts.drift = False
     diags = check(template, env_parse, opts)
 
     if args.format == "json":
-        files_scanned = 1 + (1 if env_path is not None else 0)
         _emit_json(
             diags,
             str(template_path),
             str(env_path) if env_path else None,
             files_scanned=files_scanned,
+            errors=errors,
         )
     else:
         _emit_text(diags, str(template_path), str(env_path) if env_path else None)
 
-    if not args.quiet and args.format == "text":
+    # "no issues" would be wrong if one of the files was not read.
+    if not args.quiet and args.format == "text" and (diags or not errors):
         _summary(diags)
 
+    if errors:
+        return 2
     return 0 if not diags else 1
 
 
@@ -140,8 +194,12 @@ def main(*args, **kwargs):
     try:
         return _main(*args, **kwargs)
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("envcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        try:
+            sys.stderr.write("envcheck: internal error: %s\n" % _reason(exc))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            sys.stderr = None
         return 2
 
 
@@ -157,6 +215,7 @@ def _emit_json(
     epath: Optional[str],
     *,
     files_scanned: int,
+    errors: List[str],
 ) -> None:
     findings: List[dict] = []
     by_code: dict = {}
@@ -188,6 +247,9 @@ def _emit_json(
             "files_scanned": files_scanned,
             "by_code": by_code,
         },
+        # One text per file that was not read. Without it, an empty `findings`
+        # would look like a pass to a reader who ignores the exit code.
+        "errors": errors,
     }
     # Default ASCII escaping: lossless once parsed, and it cannot crash a
     # console that cannot encode a non-ASCII key or path.

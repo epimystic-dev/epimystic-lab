@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from oraclecheck import scanner
 from oraclecheck.cli import main
 
 
@@ -34,6 +36,47 @@ def run_json(*args):
 def example(name):
     with open(os.path.join(EXAMPLES, name), "rb") as f:
         return f.read()
+
+
+def refusing(folder, real):
+    """os.scandir() or os.listdir() that is not allowed to list one folder."""
+    def listing(path="."):
+        if os.path.abspath(path) == os.path.abspath(folder):
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return real(path)
+    return listing
+
+
+def run_locked(folder, *args):
+    # Permissions work differently on Windows and are ignored for root.
+    with mock.patch("os.scandir", refusing(folder, os.scandir)), \
+            mock.patch("os.listdir", refusing(folder, os.listdir)):
+        return run_json(*args)
+
+
+class Unprintable(Exception):
+    def __str__(self):
+        raise RuntimeError("no text")
+
+
+def run_failing(function, path, error, *args):
+    """Run with a function of the scanner that raises error for one file."""
+    real = getattr(scanner, function)
+
+    def judge(*given, **named):
+        if path in [str(value) for value in given]:
+            raise error
+        return real(*given, **named)
+
+    with mock.patch.object(scanner, function, judge):
+        return run_json(*args)
+
+
+ERRORS = (
+    (OverflowError("too large"), "OverflowError: too large"),
+    (ValueError("x\ny"), "ValueError: x\\ny"),
+    (Unprintable(), "Unprintable: (no message)"),
+)
 
 
 class TreeTestCase(unittest.TestCase):
@@ -101,6 +144,54 @@ class UnknownRuleTests(unittest.TestCase):
         rc, _out, err = run("--disable", "ORACLE-999", os.path.join(EXAMPLES, "healthy_test.py"))
         self.assertEqual(rc, 2)
         self.assertIn("unknown rule id(s): ORACLE-999", err)
+
+
+class LockedFolderTests(TreeTestCase):
+    def test_a_folder_below_the_named_one(self):
+        self.write("a/test_a.py", example("healthy_test.py"))
+        self.write("locked/test_a.py", example("healthy_test.py"))
+        locked = os.path.join(self.dir, "locked")
+        self.assertEqual(run_json(self.dir)[0], 0)
+        rc, doc = run_locked(locked, self.dir)
+        self.assertEqual((rc, doc["verdict"], doc["files_scanned"]), (1, "unknown", 1))
+        self.assert_reported(locked, doc)
+
+    def test_the_named_folder(self):
+        self.write("test_a.py", example("healthy_test.py"))
+        rc, doc = run_locked(self.dir, self.dir)
+        self.assertEqual((rc, doc["verdict"], doc["files_scanned"]), (1, "unknown", 0))
+        self.assert_reported(self.dir, doc)
+
+    def assert_reported(self, folder, doc):
+        (error,) = doc["errors"]
+        self.assertEqual(error["path"], folder)
+        self.assertTrue(error["error"].startswith("cannot list folder: "), error)
+        self.assertIn("Permission denied", error["error"])
+
+
+class OneFileTests(TreeTestCase):
+    def test_the_other_files_are_still_judged(self):
+        bad = self.write("a/test_a.py", example("healthy_test.py"))
+        good = self.write("b/test_a.py", example("unhealthy_test.py"))
+        for error, reason in ERRORS:
+            with self.subTest(error=reason):
+                rc, doc = run_failing("_read_capped", bad, error, self.dir)
+                self.assertEqual((rc, doc["verdict"]), (2, "unhealthy"))
+                self.assertEqual(doc["errors"], [{"path": bad, "error": "cannot check file: " + reason}])
+                self.assertEqual({f["path"] for f in doc["findings"]}, {good})
+
+    def test_beside_a_clean_file(self):
+        bad = self.write("a/test_a.py", example("healthy_test.py"))
+        self.write("b/test_a.py", example("healthy_test.py"))
+        rc, doc = run_failing("_read_capped", bad, OverflowError("x"), self.dir)
+        self.assertEqual((rc, doc["verdict"], len(doc["errors"])), (1, "unknown", 1))
+
+    def test_an_interrupt_ends_the_run(self):
+        bad = self.write("test_a.py", example("healthy_test.py"))
+        for error in (KeyboardInterrupt(), SystemExit(3)):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(type(error)):
+                    run_failing("_read_capped", bad, error, self.dir)
 
 
 if __name__ == "__main__":

@@ -107,13 +107,23 @@ def _main(argv: Optional[List[str]] = None, *, stdout=None, stderr=None) -> int:
     return code
 
 
-def main(*args, **kwargs) -> int:
+def main(argv: Optional[List[str]] = None, *, stdout=None, stderr=None) -> int:
     """Run the command. A crash exits with 2, because 1 means "warnings only"."""
     try:
-        return _main(*args, **kwargs)
+        return _main(argv, stdout=stdout, stderr=stderr)
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("skillcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        try:
+            text = ascii(str(exc))[1:-1]
+        except Exception:
+            text = "(no message)"
+        err = stderr if stderr is not None else sys.stderr
+        try:
+            err.write("skillcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            if err is sys.stderr:
+                sys.stderr = None
         return 2
 
 

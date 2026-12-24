@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from oraclecheck._walk import walk
 from oraclecheck.config import Config
 from oraclecheck.parse import parse_source, strip_bom
 from oraclecheck.rules import evaluate_module
@@ -30,9 +31,12 @@ def infer_sut_module(path: str) -> Optional[str]:
     return None
 
 
-def discover_counted(root: str, config: Config) -> Tuple[List[str], int]:
+def discover_counted(
+    root: str, config: Config, onerror=lambda error: None
+) -> Tuple[List[str], int]:
     """Return absolute paths of test files under `root`, respecting max_files,
-    and the number of files that matched.
+    and the number of files that matched. `onerror` is called with the OSError
+    of each folder that cannot be listed.
 
     Discovery order: deterministic sort by relative path.
     A single-file path is returned unmodified as a singleton if it exists.
@@ -44,7 +48,8 @@ def discover_counted(root: str, config: Config) -> Tuple[List[str], int]:
         return [str(root_path.resolve())], 1
 
     matches: List[str] = []
-    for dirpath, dirnames, filenames in os.walk(root_path):
+    top = str(root_path)
+    for dirpath, dirnames, filenames in walk(top, onerror):
         dirnames.sort()
         for fn in sorted(filenames):
             fn_lower = fn.lower()
@@ -96,35 +101,48 @@ def read_source(path: str, config: Config) -> Tuple[Optional[str], Optional[str]
     return text, err
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
 def scan_tree(root: str, config: Config) -> Tuple[List[ScanResult], List[str]]:
     """Discover and evaluate every test file under `root`.
 
     Returns the per-file ScanResult list (with findings or error, findings
     within each file sorted) and messages about what the scan left out.
     """
-    files, matched = discover_counted(root, config)
+    locked: List[OSError] = []
+    files, matched = discover_counted(root, config, onerror=locked.append)
     incomplete: List[str] = []
     if matched > len(files):
         incomplete.append(
             f"inventory truncated: scanned {len(files)} of {matched} "
             "candidate files; raise --max-files"
         )
-    results: List[ScanResult] = []
+    results: List[ScanResult] = [
+        ScanResult(path=str(e.filename), error=f"cannot list folder: {e}")
+        for e in locked
+    ]
     for f in files:
         result = ScanResult(path=f)
-        text, err, truncated = _read_capped(f, config)
-        if truncated:
-            # The rest of a file can hold any number of tests, and a cut
-            # source may still parse.
-            err = f"larger than --max-bytes {config.max_bytes}; not scanned"
-        if err is not None:
-            result.error = err
-            results.append(result)
-            continue
-        # Per-file SUT hint; fall back to config.sut_module if set.
-        sut = config.sut_module or infer_sut_module(f)
-        per_file_cfg = _with_sut(config, sut)
+        results.append(result)
         try:
+            text, err, truncated = _read_capped(f, config)
+            if truncated:
+                # The rest of a file can hold any number of tests, and a cut
+                # source may still parse.
+                err = f"larger than --max-bytes {config.max_bytes}; not scanned"
+            if err is not None:
+                result.error = err
+                continue
+            # Per-file SUT hint; fall back to config.sut_module if set.
+            sut = config.sut_module or infer_sut_module(f)
+            per_file_cfg = _with_sut(config, sut)
             module = parse_source(text or "", f)
             if module is None:
                 result.error = "syntax error"
@@ -134,7 +152,9 @@ def scan_tree(root: str, config: Config) -> Tuple[List[ScanResult], List[str]]:
             # The rules walk an expression recursively, so they can give up
             # on one that the parser accepted.
             result.error = "expression nested too deeply to analyse"
-        results.append(result)
+        except Exception as exc:
+            # Whatever happens to one file, the others are still judged.
+            result.error = "cannot check file: " + _reason(exc)
     return results, incomplete
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import io
 import os
@@ -12,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from jsonlcheck import check_stream
+from jsonlcheck import Issue, __main__ as command, check_stream
 
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,6 +111,40 @@ class CommandLine(unittest.TestCase):
         data[10] = 0xFF
         path = self.write("damaged.jsonl.gz", bytes(data))
         self.check_beside_a_bad_file(path, "[read-error]")
+
+
+class OneFile(unittest.TestCase):
+    def run_failing(self, error):
+        """Check two files; the check of the first one raises error."""
+        def check(path, *, options=None):
+            if path == "first.jsonl":
+                raise error
+            yield Issue(line=7, column=None, code="blank-line", message="x")
+
+        err = io.StringIO()
+        with mock.patch.object(command, "check_path", check), contextlib.redirect_stderr(err):
+            rc = command.main(["first.jsonl", "second.jsonl"])
+        return rc, err.getvalue().splitlines()
+
+    def test_the_other_files_are_still_checked(self):
+        class Unprintable(Exception):
+            def __str__(self):
+                raise RuntimeError("no text")
+
+        for error, reason in ((RecursionError("too deep"), "RecursionError: too deep"),
+                              (ValueError("x\ny"), "ValueError: x\\ny"),
+                              (Unprintable(), "Unprintable: (no message)")):
+            with self.subTest(error=reason):
+                self.assertEqual(self.run_failing(error), (1, [
+                    "first.jsonl:0: error: [read-error] cannot check file: " + reason,
+                    "second.jsonl:7: error: [blank-line] x",
+                ]))
+
+    def test_an_interrupt_ends_the_run(self):
+        for error in (KeyboardInterrupt(), SystemExit(3)):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(type(error)):
+                    self.run_failing(error)
 
 
 if __name__ == "__main__":  # pragma: no cover

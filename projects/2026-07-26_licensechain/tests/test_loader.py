@@ -1,7 +1,9 @@
+import io
 import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from licensechain.loader import load_manifest, LoadError, Chain, Component
 
@@ -37,10 +39,16 @@ class HappyPathTests(unittest.TestCase):
             os.remove(path)
 
     def test_load_from_file_like(self):
-        import io
         buf = io.StringIO(json.dumps(VALID_MIN))
         chain = load_manifest(buf)
         self.assertEqual(chain.components[0].name, "app")
+
+    def test_load_from_binary_file(self):
+        for encoding in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"):
+            with self.subTest(encoding=encoding):
+                data = json.dumps(VALID_MIN).encode(encoding)
+                chain = load_manifest(io.BytesIO(data))
+                self.assertEqual(chain.components[0].name, "app")
 
     def test_load_full_chain(self):
         m = {
@@ -195,6 +203,31 @@ class StructuralErrorTests(unittest.TestCase):
     def test_missing_file(self):
         with self.assertRaises(LoadError):
             load_manifest("/no/such/path/manifest.json")
+
+    def test_path_the_system_refuses(self):
+        # Windows refuses all of these, other systems the last two.
+        for path in ("*.json", "a<b.json", "x" * 400 + ".json", "a\0b"):
+            with self.subTest(path=path):
+                with self.assertRaises(LoadError) as ctx:
+                    load_manifest(path)
+                self.assertIn(path, str(ctx.exception))
+
+    def test_file_that_fails_while_it_is_read(self):
+        broken = mock.mock_open()
+        broken.return_value.read.side_effect = OSError(5, "Input/output error")
+        with mock.patch("builtins.open", broken):
+            with self.assertRaisesRegex(LoadError, "m.json .Input/output error"):
+                load_manifest("m.json")
+
+    def test_bytes_in_no_json_encoding(self):
+        for data in (b'{"a": "\xff"}', b"\xff\xfe\x00"):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(LoadError, "cannot be decoded"):
+                    load_manifest(io.BytesIO(data))
+
+    def test_number_with_too_many_digits(self):
+        with self.assertRaises(LoadError):
+            load_manifest('{"version": ' + "1" * 5000 + "}")
 
     def test_unsupported_version(self):
         with self.assertRaises(LoadError):

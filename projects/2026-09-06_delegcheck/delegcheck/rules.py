@@ -311,18 +311,28 @@ def _rule_009_cycle(parsed, text, path):
         return findings
     graph = {}
     for f, t in edges:
-        graph.setdefault(f, set()).add(t)
+        # A dict keeps the order of the file; that of a set changes from run to run.
+        graph.setdefault(f, {})[t] = True
     visited = set()
-    stack = set()
-    cycles_reported = set()
-
-    def dfs(node, path_stack):
-        if node in stack:
-            cycle_start = path_stack.index(node) if node in path_stack else 0
-            cyc = tuple(path_stack[cycle_start:] + [node])
-            key = tuple(sorted(cyc))
-            if key not in cycles_reported:
-                cycles_reported.add(key)
+    # Depth-first, without recursion: a chain can have any length.
+    for start in graph:
+        if start in visited:
+            continue
+        visited.add(start)
+        chain = [start]
+        position = {start: 0}
+        todo = [iter(graph[start])]
+        while todo:
+            node = next(todo[-1], None)
+            if node is None:
+                todo.pop()
+                del position[chain.pop()]
+            elif node in position:
+                # Every edge is followed once, so no cycle is found twice.
+                cyc = chain[position[node]:] + [node]
+                if len(cyc) > 1000:
+                    # Thousands of names in each of thousands of cycles fill the memory.
+                    cyc[10:-10] = ["... %d more ..." % (len(cyc) - 20)]
                 arrow = " -> ".join(cyc)
                 line, col = find_key_line_col(text, "delegations")
                 findings.append(_emit(
@@ -330,19 +340,11 @@ def _rule_009_cycle(parsed, text, path):
                     "delegation cycle detected: " + arrow,
                     arrow,
                 ))
-            return
-        if node in visited:
-            return
-        visited.add(node)
-        stack.add(node)
-        path_stack.append(node)
-        for nxt in graph.get(node, ()):
-            dfs(nxt, path_stack)
-        path_stack.pop()
-        stack.discard(node)
-
-    for start in list(graph.keys()):
-        dfs(start, [])
+            elif node not in visited:
+                visited.add(node)
+                position[node] = len(chain)
+                chain.append(node)
+                todo.append(iter(graph.get(node, ())))
     return findings
 
 

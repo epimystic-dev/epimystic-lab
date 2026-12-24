@@ -16,6 +16,7 @@ import os
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
+from ._walk import walk
 from .parse import build_notebook, load_json_text, prepare_cell, strip_bom
 from .rules import RuleConfig, RuleContext, run_rules
 from .types import Finding, ScanResult
@@ -51,6 +52,8 @@ class FileOutcome:
     scored: bool = False
     #: Human-readable diagnostic for stderr, or None.
     error: Optional[str] = None
+    #: Cells that were judged in part only, one line for each.
+    incomplete: List[str] = field(default_factory=list)
 
 
 def _matches_any(name: str, globs: Sequence[str]) -> bool:
@@ -66,10 +69,12 @@ def discover_counted(
     globs: Sequence[str] = DEFAULT_GLOBS,
     max_files: int = DEFAULT_MAX_FILES,
     include_checkpoints: bool = False,
+    onerror=lambda error: None,
 ) -> Tuple[List[str], int]:
     """Return matching files under ``root``, in a deterministic order.
 
     At most ``max_files`` of them; the second value is how many matched.
+    ``onerror`` is called with the OSError of each folder that cannot be listed.
 
     A path naming a single file is always honoured, even inside a checkpoint
     directory - an explicit request beats the default skip.
@@ -82,7 +87,7 @@ def discover_counted(
         return [], 0
     hits: List[str] = []
     matched = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in walk(root, onerror):
         keep = []
         for d in sorted(dirnames):
             if d == CHECKPOINT_DIR:
@@ -183,7 +188,21 @@ def scan_file(
             scored=False,
             error="not-a-notebook: " + path + ": " + (nb.gate_reason or "gate rule fired"),
         )
-    return FileOutcome(path=path, findings=findings, scored=True, error=None)
+    incomplete = [
+        path + ": cell " + str(c.cell.index) + " checked in part: the parser "
+        "gave up (" + str(c.parse_error) + "); NBK-006 and NBK-012 matched text only"
+        for c in codes if c.parser_gave_up
+    ]
+    return FileOutcome(path=path, findings=findings, scored=True, incomplete=incomplete)
+
+
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
 
 
 def scan_path(
@@ -196,11 +215,16 @@ def scan_path(
     config: Optional[RuleConfig] = None,
 ) -> ScanResult:
     """Walk ``root`` and scan every matching notebook."""
+    locked: List[OSError] = []
     files, matched = discover_counted(
-        root, globs=globs, max_files=max_files, include_checkpoints=include_checkpoints
+        root, globs=globs, max_files=max_files, include_checkpoints=include_checkpoints,
+        onerror=locked.append,
     )
     all_findings: List[Finding] = []
-    errors: List[str] = []
+    errors: List[str] = [
+        "read-error: " + str(e.filename) + ": cannot list folder: " + str(e)
+        for e in locked
+    ]
     incomplete: List[str] = []
     if matched > len(files):
         incomplete.append(
@@ -209,8 +233,15 @@ def scan_path(
         )
     scored = 0
     for p in files:
-        outcome = scan_file(p, disabled=disabled, max_bytes=max_bytes, config=config)
+        try:
+            outcome = scan_file(p, disabled=disabled, max_bytes=max_bytes, config=config)
+        except Exception as exc:
+            # Whatever happens to one file, the others are still judged.
+            outcome = FileOutcome(
+                path=p, error="read-error: " + p + ": cannot check file: " + _reason(exc)
+            )
         all_findings.extend(outcome.findings)
+        incomplete.extend(outcome.incomplete)
         if outcome.error:
             errors.append(outcome.error)
         if outcome.scored:

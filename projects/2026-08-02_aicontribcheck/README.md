@@ -93,6 +93,13 @@ not pretend to a product list it was not given.
 A path that does not exist and an internal error also end with `2` and one
 line on stderr. Before 0.3.1 an internal error ended with `1`.
 
+Since 0.3.1 a file or folder that cannot be read or judged is listed as
+`not read` in the text report and as an entry of `files` with a `read_error`
+in the JSON, and `allowed` becomes `unknown`, because the unread part may hold
+a ban. Every other verdict stays, and the other files are still judged.
+`files scanned` and `summary.files_scanned` count only the entries without a
+`read_error`; before 0.3.1 a file that could not be read was counted too.
+
 ## Rules
 
 | Rule            | Severity | Verdict     | What it flags                                              |
@@ -114,12 +121,16 @@ Top-level object:
 
 ```json
 {
+  "tool": "aicontribcheck",
+  "version": "<version of aicontribcheck>",
+  "source": "/abs/path/to/repo",
   "root": "/abs/path/to/repo",
   "verdict": "allowed | conditional | unknown | banned | conflict",
   "required_disclosures": ["<evidence line>", ...],
   "required_attributions": ["<message>", ...],
   "tools_named": ["<registered-name>", ...],
-  "files": [ {"path": "...", "kind": "...", "findings": [ ... ] }, ... ],
+  "files": [ {"path": "...", "kind": "...", "findings": [ ... ], "read_error": null}, ... ],
+  "findings": [ ... ],
   "summary": {
     "files_scanned": 3,
     "counts_by_severity": {"error": 1, "warn": 2, "info": 4},
@@ -127,6 +138,21 @@ Top-level object:
   }
 }
 ```
+
+- `source` and `root` hold the same path. The top-level `findings` is the flat
+  list of all `files[].findings`.
+- `files[].kind` is the sort of policy file: `contributing`, `readme`, `agents`,
+  `ai-policy`, `governance`, `code-of-conduct`, `license`,
+  `pull-request-template`, `issue-template`, `security`, or `unknown` for a
+  single file with another name.
+- Since 0.3.1 `kind` can also be `folder`. Then `path` is a folder, not a file,
+  and `read_error` says what was not read: the folder could not be searched, or
+  the repository holds more policy files than the cap (`path` is then the root).
+- `read_error` is `null` for an entry that was read and judged, otherwise the
+  reason.
+- `AICONTRIB-009` is attached to line 1 of the first entry of `files`, also if
+  that entry was not read or is a folder. If `files` is empty, there is no such
+  finding, only the verdict `unknown`.
 
 Each finding:
 
@@ -137,8 +163,8 @@ Each finding:
   "verdict": "banned",
   "message": "explicit ban of AI-authored contributions",
   "file": "/abs/path/CONTRIBUTING.md",
-  "line": 5,
-  "evidence": "This project does not accept AI-generated code."
+  "line": 7,
+  "evidence": "This project does not accept AI-generated contributions. All code must"
 }
 ```
 
@@ -177,8 +203,12 @@ aicontribcheck :: .../tests/fixtures/ban_repo
   files scanned   : 2
   ...
 findings:
-  [ERROR] AICONTRIB-001 .../CONTRIBUTING.md:5 -- explicit ban of AI-authored contributions
-          evidence: This project does not accept AI-generated contributions...
+  [ERROR] AICONTRIB-001 .../CONTRIBUTING.md:7 -- explicit ban of AI-authored contributions
+          evidence: This project does not accept AI-generated contributions. All code must
+  [WARN ] AICONTRIB-004 .../CONTRIBUTING.md:17 -- contributor attribution obligation (sign-off)
+          evidence: ## Sign-off required
+  [WARN ] AICONTRIB-004 .../CONTRIBUTING.md:19 -- contributor attribution obligation (developer certificate of origin)
+          evidence: All commits must be signed off (Developer Certificate of Origin).
 $ echo $?
 2
 ```
@@ -202,7 +232,8 @@ Under repo root and under `.github/` and `docs/`, case-insensitively:
 - `SECURITY.md`
 
 Per-file cap: 512 KiB (rejected as `read_error` above the cap).
-Per-repo cap: 40 files.
+Per-repo cap: 40 files. If there are more, the report says so under `not read`,
+and `allowed` becomes `unknown` (since 0.3.1).
 
 ## Honest scope + limits
 

@@ -74,7 +74,8 @@ Severity split of the twelve rules: **5 HIGH** (MTC-001, 002, 003, 006, 011) /
 Verdict rollup is deterministic (Convention B from the lab's
 `docs/CONVENTIONS.md`):
 
-- Any HIGH -> **unhealthy** (exit 2).
+- Any HIGH -> **unhealthy** (exit 2). This includes `MTC-000`: a file or folder
+  that cannot be read, or a file that cannot be parsed or checked.
 - Any MEDIUM, no HIGH -> **needs-attention** (exit 1).
 - Only INFO -> **healthy** (exit 0) default, **needs-attention** (exit 1) with `--strict`.
 - No findings, files scanned -> **healthy** (exit 0).
@@ -194,6 +195,13 @@ authors of the paper or of the field report.
   for a number with more digits than Python converts.
 - One leading byte-order mark is accepted. Before, such a file was rejected as
   invalid JSON.
+- A folder that cannot be listed is a HIGH finding `MTC-000` that names it.
+  Before, it was skipped without a word.
+  If that is expected, name the files instead of the folder.
+- Symbolic links to folders are not followed. A folder that a Windows junction
+  leads to is read once.
+- A file whose check fails unexpectedly is a HIGH finding `MTC-000` too, and the
+  other files are still checked. Before, the run ended there.
 
 ## Changes in 0.3.0
 

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-from typing import Iterable, List, Sequence, Tuple
+from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
+from ._walk import walk
 from .parse import load_json, read_text_checked
 from .rules import run_all
 from .types import Finding, Options, ScanResult
@@ -25,13 +26,15 @@ DEFAULT_CANDIDATES: Tuple[str, ...] = (
 def discover_counted(
     paths: Iterable[str], max_files: int,
     candidates: Sequence[str] = DEFAULT_CANDIDATES,
+    onerror: Optional[Callable[[OSError], None]] = None,
 ) -> Tuple[List[str], int]:
     """Expand paths into a sorted, deduplicated file list.
 
     A path that is a file is kept verbatim. A path that is a directory
     is walked; each file whose leaf name matches `candidates` is
     included. The result is bounded by max_files; the second value is
-    the number of files that matched.
+    the number of files that matched. onerror is called for each folder
+    that cannot be listed.
     """
     out: List[str] = []
     seen = set()
@@ -45,7 +48,7 @@ def discover_counted(
                 out.append(p)
             continue
         if os.path.isdir(p):
-            for root, _dirs, files in os.walk(p):
+            for root, _dirs, files in walk(p, onerror):
                 for f in files:
                     if f in candidates:
                         rel = os.path.join(root, f)
@@ -87,12 +90,23 @@ def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
     return findings, errors + rule_errors
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
 def scan_paths(paths: Sequence[str], options: Options) -> ScanResult:
-    files, matched = discover_counted(paths, options.max_files)
+    locked: List[OSError] = []
+    files, matched = discover_counted(paths, options.max_files, onerror=locked.append)
     all_findings: List[Finding] = []
     all_errors: List[str] = [
         f"path does not exist: {p}" for p in paths if not os.path.exists(p)
     ]
+    all_errors.extend(f"{exc.filename}: cannot list folder: {exc}" for exc in locked)
     incomplete: List[str] = []
     if matched > len(files):
         incomplete.append(
@@ -100,7 +114,11 @@ def scan_paths(paths: Sequence[str], options: Options) -> ScanResult:
             "candidate files; raise --max-files"
         )
     for f in files:
-        fs, errs = scan_file(f, options)
+        try:
+            fs, errs = scan_file(f, options)
+        except Exception as exc:
+            # Whatever happens to one file, the others are still checked.
+            fs, errs = [], [f"{f}: cannot check file: {_reason(exc)}"]
         all_findings.extend(fs)
         all_errors.extend(errs)
     all_findings.sort(key=Finding.sort_key)

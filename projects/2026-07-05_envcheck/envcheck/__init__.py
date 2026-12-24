@@ -4,6 +4,7 @@ Independent implementation. Zero runtime dependencies. Pure standard library.
 """
 
 from .core import (
+    CheckOptions,
     Diagnostic,
     ParseResult,
     check,
@@ -13,6 +14,7 @@ from .core import (
 )
 
 __all__ = [
+    "CheckOptions",
     "Diagnostic",
     "ParseResult",
     "check",

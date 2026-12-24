@@ -3,14 +3,16 @@
 Discovers the skill, agent and instruction files of a repo checkout at any
 depth, in a deterministic order and up to a file limit, and reads each file
 with a size cap. A byte-order mark says that a file is UTF-16 or UTF-32;
-any other file is UTF-8, and a byte that is none is replaced. Whatever is left
+any other file is UTF-8, and a byte that is none is read as latin-1. Whatever is left
 out is named in the report. Independent of the rules engine.
 """
 
 from __future__ import annotations
 
 import codecs
+import errno
 import os
+import re
 from fnmatch import fnmatchcase
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -92,6 +94,13 @@ def _is_canonical_dir(name: str) -> bool:
     return name.lower() in CANONICAL_DIRECTORIES
 
 
+def _is_junction(path: str) -> bool:
+    try:
+        return bool(getattr(os.lstat(path), "st_reparse_tag", 0))
+    except OSError:
+        return False
+
+
 def discover_candidates(
     root: str,
     exclude: Sequence[str] = (),
@@ -125,21 +134,38 @@ def discover_candidates(
             else SKIPPED_DIRECTORIES
         )
         try:
-            names = sorted(os.listdir(folder))
+            with os.scandir(folder) as listing:
+                entries = sorted(listing, key=lambda entry: entry.name)
         except OSError as e:
-            if onerror is not None:
+            # A Windows junction to nowhere holds nothing to judge.
+            nowhere = isinstance(e, FileNotFoundError) and _is_junction(folder)
+            if onerror is not None and not nowhere:
                 onerror(e)
             continue
-        for name in names:
+        for entry in entries:
+            name = entry.name
             full = os.path.join(folder, name)
             rel_path = prefix + name
             if any(fnmatchcase(rel_path, pattern) for pattern in patterns):
                 continue
-            if os.path.isdir(full):
+            try:
+                is_folder = entry.is_dir()
+            except PermissionError:
+                # A link into a closed folder. Trying to list it names the reason.
+                is_folder = not _is_candidate(rel_path, in_canonical_dir)
+            except OSError:
+                is_folder = False
+            if is_folder:
                 inside = in_canonical_dir or _is_canonical_dir(name)
                 if name in skipped:
                     continue
                 if os.path.islink(full) and not inside:
+                    continue
+                if os.name == "nt" and name[-1:] in (".", " "):
+                    # Windows drops this character and would open another folder.
+                    if onerror is not None:
+                        onerror(FileNotFoundError(
+                            errno.ENOENT, "Windows cannot open this name", full))
                     continue
                 pending.append((full, rel_path + "/", inside))
             elif _is_candidate(rel_path, in_canonical_dir):
@@ -182,34 +208,72 @@ _WIDE_ENCODINGS = (
 )
 
 
-def wide_readings(data: bytes, final: bool = True) -> List[str]:
+# A byte that is no UTF-8 becomes the latin-1 letter with its number.
+_STRAY_BYTES = {0xDC00 + byte: byte for byte in range(0x80, 0x100)}
+
+
+def decode_loosely(data: bytes) -> str:
+    """UTF-8, with the bytes that are none read as latin-1.
+
+    To read all of a text as latin-1 because of one such byte would turn the
+    invisible characters in it into ordinary letters.
+    """
+    return data.decode("utf-8", "surrogateescape").translate(_STRAY_BYTES)
+
+
+_PRIVATE_USE = re.compile("[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
+
+
+def _is_plain_text(data: bytes, final: bool) -> bool:
+    """True if there is flawless UTF-8 without a zero byte after a UTF-16 mark."""
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(data[2:], final)
+    except UnicodeDecodeError:
+        return False
+    return b"\x00" not in data
+
+
+def wide_readings(
+    data: bytes, final: bool = True
+) -> Tuple[List[str], Optional[UnicodeDecodeError]]:
     """Decode text that starts with a UTF-16 or UTF-32 byte-order mark.
 
-    Returns [] for other text. Two texts are returned: what the mark says, and
-    the bytes as UTF-8. A program that ignores the mark sees the second one,
-    so two bytes in front of a plain text must not hide it from the rules.
-    Raises UnicodeDecodeError if the text is damaged. `final` is False if the
-    end of the file is missing, which may cut the last character in two.
+    Returns (texts, damage), and ([], None) for other text. There are two texts:
+    what the mark says, and the bytes as UTF-8. A program that ignores the mark
+    sees the second one, so two bytes in front of a plain text must not hide it
+    from the rules. The bytes of common Chinese words in UTF-16 look like
+    private-use characters there, so these are kept only in plain text.
+    If the bytes are not what the mark says, `damage` is the
+    reason and the first text has U+FFFD in place of what cannot be decoded.
+    `final` is False if the end of the file is missing, which may cut the last
+    character in two; that is no damage.
     """
     for mark, encoding in _WIDE_ENCODINGS:
         if data.startswith(mark):
-            plain = data.decode("utf-8", "replace")
+            decoder = codecs.getincrementaldecoder(encoding)
+            damage = None
             try:
-                text = codecs.getincrementaldecoder(encoding)().decode(data, final=final)
-            except UnicodeDecodeError:
+                text = decoder().decode(data, final)
+            except UnicodeDecodeError as e:
                 # A line feed or a space in such a text holds a zero byte.
-                # Without any, this is other text that begins like a mark.
-                if b"\x00" in data:
-                    raise
-                return []
-            return [text, plain]
-    return []
+                # Without any, and if every byte makes sense as UTF-8, this is
+                # plain text behind two stray bytes.
+                if _is_plain_text(data, final):
+                    return [], None
+                damage = e
+                text = decoder("replace").decode(data, final)
+            other = decode_loosely(data)
+            if not _is_plain_text(data, final):
+                other = _PRIVATE_USE.sub("?", other)
+            return [text, other], damage
+    return [], None
 
 
 def _read_readings(path: str) -> Tuple[List[str], Optional[str]]:
     """Return (texts, error). There is more than one text only for UTF-16 and
-    UTF-32; see wide_readings(). Enforces FILE_SIZE_CAP_BYTES, strips UTF-8
-    BOM, replaces the bytes of other text that are not valid UTF-8.
+    UTF-32; see wide_readings(). If such a file is damaged, there are texts and
+    an error. Enforces FILE_SIZE_CAP_BYTES, strips UTF-8 BOM, reads the bytes of
+    other text that are not valid UTF-8 as latin-1.
     """
     try:
         size = os.path.getsize(path)
@@ -222,10 +286,9 @@ def _read_readings(path: str) -> Tuple[List[str], Optional[str]]:
             raw = f.read()
     except OSError as e:
         return [], f"cannot read {path}: {e}"
-    try:
-        readings = wide_readings(raw)
-    except UnicodeDecodeError as e:
-        return [], f"cannot decode {path}: {e}"
+    readings, damage = wide_readings(raw)
+    if damage is not None:
+        return readings, f"cannot decode {path}: {damage}"
     if readings:
         return readings, None
     if raw.startswith(b"\xef\xbb\xbf"):
@@ -233,15 +296,23 @@ def _read_readings(path: str) -> Tuple[List[str], Optional[str]]:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
-        # One stray byte must not hide what is encoded correctly around it.
-        text = raw.decode("utf-8", "replace")
+        text = decode_loosely(raw)
     return [text], None
 
 
 def read_skill_file(path: str) -> Tuple[Optional[str], Optional[str]]:
     """Return (text, error). The text is None if there is an error."""
     readings, err = _read_readings(path)
-    return (readings[0] if readings else None), err
+    return (readings[0] if err is None else None), err
+
+
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
 
 
 def scan_path(
@@ -271,15 +342,20 @@ def scan_path(
             "candidate files; raise --max-files"
         )
     for f, is_definition in candidates[:max_files]:
-        readings, err = _read_readings(f)
-        if err is not None:
-            errors.append(err)
-            continue
-        files_used.append(f)
-        for text in readings:
-            all_findings.extend(evaluate_text(text, f))
-        if is_definition:
-            all_findings.extend(evaluate_structural(readings[0], f))
+        try:
+            readings, err = _read_readings(f)
+            if err is not None:
+                errors.append(err)
+            if not readings:
+                continue
+            for text in readings:
+                all_findings.extend(evaluate_text(text, f))
+            if is_definition:
+                all_findings.extend(evaluate_structural(readings[0], f))
+            files_used.append(f)
+        except Exception as e:
+            # Whatever happens to one file, the others are still judged.
+            errors.append(f"cannot check {f}: {_reason(e)}")
     all_findings.sort(key=Finding.sort_key)
     return _finalize(Report(
         verdict=Verdict.UNKNOWN,

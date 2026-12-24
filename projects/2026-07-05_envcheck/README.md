@@ -44,10 +44,11 @@ envcheck config/.env.template config/.env.local
 # CI-style JSON output, a single wrapping object (`--format json` also accepted):
 envcheck --json
 
-# Only drift, no secret scan:
+# Syntax checks and drift, no secret scan:
 envcheck --no-secrets
 
-# Only secret scan of the template, no env file:
+# Syntax checks and secret scan, no drift. The default .env is read here too,
+# if it exists:
 envcheck .env.example --no-drift
 
 # Print the tool version (for CI-side version logging):
@@ -56,7 +57,20 @@ envcheck --version
 
 Exit codes: `0` clean, `1` findings, `2` usage or I/O error. An internal error
 also ends with `2` and one line on stderr (since 0.2.1; before, it ended with
-`1`).
+`1`). Also since 0.2.1, if one of the two files cannot be read or judged,
+stderr names it, the other one is still checked by itself, and the exit code
+is `2`. This includes a default `.env` that the system refuses to open; only one
+that does not exist is skipped.
+
+With `--json`, the report on the file that was read is printed in this case too
+(since 0.2.1; before, stdout was empty). Its key `errors`, new in 0.2.1, holds one
+text for each file that could not be read or judged. It is in every report, and
+empty if all files were read. If it is not empty, there was no drift comparison,
+and an empty `findings` does not mean that the files are clean. Stdout is still
+empty if no file could be read, or if the template or a named file does not exist.
+
+`--max-issues N` stops after N issues. Since 0.2.1, N must be 1 or more: with `0`,
+files with issues were reported as clean.
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width
 space in a path or a Cyrillic letter in a key prints as `<U+200B>` or
@@ -108,10 +122,10 @@ never made it into the deployed config, a value blanked out, and an
 undocumented feature flag added in production:
 
     $ python -m envcheck examples/template.env examples/local.env
-    envcheck: 3 issue(s) (D001: 1, D002: 1, D003: 1)
     examples/template.env:3:0: D001 key 'REDIS_URL' is in template but missing from env
     examples/local.env:3:0: D003 key 'SESSION_SECRET' is empty in env but the template provides a non-empty example
     examples/local.env:5:0: D002 key 'FEATURE_FLAG' is in env but not documented in the template
+    envcheck: 3 issue(s) (D001: 1, D002: 1, D003: 1)
 
     $ echo $?
     1
@@ -134,6 +148,9 @@ findings, template, env = check_files(
 for f in findings:
     print(f.code, f.line, f.key, f.message)
 ```
+
+`CheckOptions` can be imported from `envcheck` since 0.2.1; before, only from
+`envcheck.core`.
 
 ## Scope, honestly
 

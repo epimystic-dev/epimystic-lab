@@ -194,7 +194,8 @@ with millions of nested keys, you want a purpose-built structural diff.
   Before, they were reported as duplicates. The lists `[1]` and `[1.0]` are the
   same key now.
 * An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for "differences found".
+  with a traceback and exit code 1, the code for "differences found". The exit code
+  is 2 even if stderr is closed.
 
 ## License
 

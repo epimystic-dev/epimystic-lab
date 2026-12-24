@@ -76,7 +76,8 @@ valid UTF-8, or is larger than `--max-bytes`, is an **error** if
 it was named on the command line or its text contains one of the keys
 `delegations`, `credentials`, `permitted_agents`, `authorization`, `tools`. A
 file that cannot be opened, or whose JSON is nested too deeply, is always an
-error. Any other file of this kind is probably test data or a template: it is
+error, and so are a file whose check fails unexpectedly and a folder that cannot
+be listed. Any other file of this kind is probably test data or a template: it is
 counted in `files_unparsed`, listed under `unparsed` in the JSON report, and an
 error only with `--strict`. The same goes for a file above `--max-bytes` in whose
 first `--max-bytes` bytes none of these keys appears. Such a file does not change
@@ -134,7 +135,7 @@ contain any of these keys produce zero findings (nothing to score).
 
 ```
 verdict: unhealthy
-files_scanned=1 findings_total=3 high=2 medium=1 info=0
+files_scanned=1 findings_total=3 high=2 medium=1 info=0 files_unparsed=0
 findings_visible=3 findings_hidden=0
   HIGH DEL-001 config.json:8:7 bearer credential 'root_token' has unbounded scope '*'
   HIGH DEL-003 config.json:33:3 authorization gated inside the model (mode='llm')
@@ -233,6 +234,17 @@ their institutions, or any AI vendor or product.
   Before, it ended the run with a traceback.
 - In a folder, a file in UTF-16 that holds one of the relevant keys is an error.
   Before, the keys were not recognised and the file was only counted.
+- A folder that cannot be listed is an error (exit 2) that names it. Before, it
+  was skipped without a word.
+  If that is expected, name the files instead of the folder.
+- Symbolic links to folders are not followed. A folder that a Windows junction
+  leads to is read once.
+- A file whose check fails unexpectedly is an error (exit 2) too, and the other
+  files are still checked. Before, the run ended there.
+- DEL-009 follows chains of delegations of any length, and always in the order
+  of the file. Before, a chain of about 1,000 ended the run, and which cycles
+  were named could change from run to run. A cycle of more than 1,000 names is
+  shortened in the report.
 
 ## Changes in 0.4.0
 

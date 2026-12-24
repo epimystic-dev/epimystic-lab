@@ -7,11 +7,13 @@ that never finished. A crash now ends with 2 and one line on stderr.
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 
 from aicontribcheck import cli
@@ -66,6 +68,30 @@ class Crash(unittest.TestCase):
     def test_help_and_usage_errors_keep_their_codes(self):
         self.assertEqual(_python("-m", "aicontribcheck", "--help")[0], 0)
         self.assertEqual(_python("-m", "aicontribcheck", "--nope")[0], 2)
+
+    def test_exit_code_of_a_process_that_cannot_write_to_stderr(self):
+        # Python flushes its own stderr again at exit. A failure there would
+        # replace the exit code with 120.
+        with open(__file__, "rb") as read_only:
+            r = subprocess.run([sys.executable, "-c", CRASH], cwd=PKG_DIR, timeout=60,
+                               stdout=subprocess.DEVNULL, stderr=read_only)
+        self.assertEqual(r.returncode, 2)
+
+    def test_crash_whose_message_cannot_be_read(self):
+        class Unprintable(Exception):
+            def __str__(self):
+                raise RuntimeError("no text")
+
+        err = io.StringIO()
+        with mock.patch.object(cli, "_main", side_effect=Unprintable):
+            with redirect_stderr(err):
+                self.assertEqual(cli.main([]), 2)
+        self.assertEqual(err.getvalue(), "aicontribcheck: internal error: Unprintable: (no message)\n")
+
+    def test_crash_without_stderr(self):
+        with mock.patch.object(cli, "_main", side_effect=RuntimeError("x")):
+            with mock.patch.object(sys, "stderr", None):
+                self.assertEqual(cli.main([]), 2)
 
 
 class HostileFile(unittest.TestCase):

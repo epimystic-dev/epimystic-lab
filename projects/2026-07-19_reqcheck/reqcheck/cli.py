@@ -128,6 +128,15 @@ def _apply_strict(findings: List[Finding]) -> List[Finding]:
     return upgraded
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return "%s: %s" % (type(exc).__name__, text)
+
+
 def _audit_stdin(include_info: bool) -> Tuple[ParsedFile, List[Finding]]:
     pf = parse_text(sys.stdin.read(), path="<stdin>")
     return pf, audit_parsed(pf, include_info=include_info)
@@ -252,6 +261,9 @@ def _main(argv: Sequence[str] | None = None,
                     continue
                 pf, findings = audit_file(path, include_info=args.include_info)
                 checked.add(key)
+            if args.strict:
+                findings = _apply_strict(findings)
+            included = _follow_includes(pf, not args.no_follow, stderr)
         except FileNotFoundError:
             fail("no such file", path, origin)
             continue
@@ -267,19 +279,16 @@ def _main(argv: Sequence[str] | None = None,
                 f" (byte {e.start}: {e.reason})",
             )
             continue
-        except (OSError, ValueError) as e:
-            # A -r line can hold any text, also one that is no possible path.
-            if origin is None:
-                raise
-            fail("cannot read", path, origin, f" ({type(e).__name__})")
+        except Exception as e:
+            # Whatever happens to one file, the others are still checked. A -r
+            # line can hold any text, also one that is no possible path.
+            fail("cannot read", path, origin, f" ({_reason(e)})")
             continue
-        if args.strict:
-            findings = _apply_strict(findings)
         all_findings.extend(findings)
         if origin is None:
             sources.append(pf.path)
         files_scanned += 1
-        pending.extend(reversed(_follow_includes(pf, not args.no_follow, stderr)))
+        pending.extend(reversed(included))
 
     source_str = ",".join(sources)
     if args.format == "json":
@@ -292,18 +301,26 @@ def _main(argv: Sequence[str] | None = None,
         )
     elif all_findings:
         stdout.write(_format_text(all_findings))
-    else:
+    elif exit_code == EXIT_CLEAN:
         stderr.write(CLEAN_TEXT_SUMMARY)
 
     exit_code = max(exit_code, _severity_of(all_findings))
     return exit_code
 
 
-def main(*args, **kwargs):
+def main(argv: Sequence[str] | None = None,
+         stdout: TextIO | None = None,
+         stderr: TextIO | None = None) -> int:
     """Run the command. A crash exits with 2, because 1 means "warnings only"."""
     try:
-        return _main(*args, **kwargs)
+        return _main(argv, stdout, stderr)
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("reqcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        err = stderr if stderr is not None else sys.stderr
+        try:
+            err.write("reqcheck: internal error: %s\n" % _reason(exc))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            if err is sys.stderr:
+                sys.stderr = None
         return 2

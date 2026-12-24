@@ -11,9 +11,10 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     """Roll up findings into a single verdict.
 
     - No files scanned            -> UNKNOWN
-    - A hard read / parse error   -> UNKNOWN
     - Any HIGH                    -> UNHEALTHY
     - Any MEDIUM (no HIGH)        -> NEEDS_ATTENTION
+    - A hard read / parse error,
+      no HIGH / MEDIUM          -> UNKNOWN
     - Partial analysis or files left out at the file limit,
       no HIGH / MEDIUM          -> UNKNOWN
     - Only INFO                   -> HEALTHY (default), NEEDS_ATTENTION (strict)
@@ -46,8 +47,10 @@ def exit_code_for(verdict: Verdict, strict: bool = False, hard_error: bool = Fal
     """Map a verdict onto the shared Convention B exit codes.
 
     0 healthy / 1 needs-attention / 2 unhealthy. Unreadable or unparseable
-    input is a hard error and always exits 2, regardless of --strict: a CI
-    job must not read "I could not open the file" as "nothing to report".
+    input is a hard error: without HIGH or MEDIUM findings the verdict is
+    UNKNOWN and exits 2, regardless of --strict, because a CI job must not
+    read "I could not open the file" as "nothing to report". A verdict that
+    comes from findings keeps its own code.
     An UNKNOWN with no hard error (no files matched, files left out at the
     file limit, or a partially analysable run) exits 1 by default and 2 under --strict.
     """

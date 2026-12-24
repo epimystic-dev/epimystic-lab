@@ -26,8 +26,8 @@ def check_depth(text, limit=MAX_DEPTH):
 
 
 def loads(text, **kw):
-    if isinstance(text, (bytes, bytearray)):
-        text = bytes(text).decode("utf-8")
+    if isinstance(text, (bytes, bytearray)):  # as json.loads() does it
+        text = text.decode(json.detect_encoding(text), "surrogatepass")
     check_depth(text)
     return json.loads(text, **kw)
 

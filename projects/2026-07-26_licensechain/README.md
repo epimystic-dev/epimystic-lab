@@ -63,8 +63,12 @@ Exit codes:
 | 1    | Warnings only (obligations to confirm, unknown ids, etc.).  |
 | 2    | At least one error, or the manifest could not be loaded.    |
 
-An internal error also ends with `2` and one line on stderr. Before 0.3.1
-it ended with `1`.
+An internal error also ends with `2` and one line on stderr, and with `2`
+even if stderr cannot be written. Before 0.3.1 it ended with `1`. Since 0.3.1
+JSON nested deeper than 256 levels is refused (`2`) on every Python version,
+and a number with more digits than Python converts is a load error, not a
+crash. For callers of `load_manifest()`: bytes that cannot be decoded, and such
+a number, now raise `LoadError` instead of another `ValueError`.
 
 Flags:
 
@@ -202,21 +206,13 @@ is echoing.
 ```
 $ licensechain examples/bad_chain.json
 # licensechain report for examples/bad_chain.json
-[ERROR] LIC-009  mystery-lib: component 'mystery-lib' declares its license
-                 as 'NOASSERTION' ...
-[ERROR] LIC-004  trained-model <- gpl-lib: copyleft obligation dropped:
-                 'gpl-lib' (GPL-3.0-only) is strong-copyleft but downstream
-                 'trained-model' declares Apache-2.0 ...
-[WARN ] LIC-005  trained-model <- gpl-lib: 'gpl-lib' (GPL-3.0-only)
-                 requires attribution / notice preservation ...
-[WARN ] LIC-005  trained-model <- nc-dataset: ...
-[WARN ] LIC-005  trained-model <- sa-corpus: ...
-[ERROR] LIC-006  trained-model <- sa-corpus: share-alike violated:
-                 'sa-corpus' (CC-BY-SA-4.0) requires the same license
-                 downstream but 'trained-model' declares Apache-2.0
-[ERROR] LIC-011  trained-model <- nc-dataset: 'nc-dataset' is licensed
-                 under CC-BY-NC-4.0 which forbids commercial use, but
-                 downstream 'trained-model' declares commercial_use: true
+[ERROR] LIC-009  mystery-lib: component 'mystery-lib' declares its license as 'NOASSERTION'; this is not a license and blocks any downstream compatibility reasoning
+[ERROR] LIC-004  trained-model <- gpl-lib: copyleft obligation dropped: 'gpl-lib' (GPL-3.0-only) is strong-copyleft but downstream 'trained-model' declares Apache-2.0 which is not on the compatibility list
+[WARN ] LIC-005  trained-model <- gpl-lib: 'gpl-lib' (viable legal paths: GPL-3.0-only) requires attribution / notice preservation but downstream 'trained-model' does not declare preserves_notices: true; confirm notices are carried forward
+[WARN ] LIC-005  trained-model <- nc-dataset: 'nc-dataset' (viable legal paths: CC-BY-NC-4.0) requires attribution / notice preservation but downstream 'trained-model' does not declare preserves_notices: true; confirm notices are carried forward
+[WARN ] LIC-005  trained-model <- sa-corpus: 'sa-corpus' (viable legal paths: CC-BY-SA-4.0) requires attribution / notice preservation but downstream 'trained-model' does not declare preserves_notices: true; confirm notices are carried forward
+[ERROR] LIC-006  trained-model <- sa-corpus: share-alike violated: 'sa-corpus' (CC-BY-SA-4.0) requires the same license downstream but 'trained-model' declares Apache-2.0
+[ERROR] LIC-011  trained-model <- nc-dataset: 'nc-dataset' (viable legal paths: CC-BY-NC-4.0) forbids commercial use, but downstream 'trained-model' declares commercial_use: true (set commercial_use: false or replace the upstream)
 summary: 4 error(s), 3 warning(s), 0 info
 $ echo $?
 2

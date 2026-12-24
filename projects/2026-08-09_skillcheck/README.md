@@ -148,7 +148,7 @@ crash a legacy console and cannot conceal the character it is flagging.
 - **unsafe** -- one or more high or critical findings.
 - **unknown** -- no skill files found at all, OR all findings are INFO
   (SKILLCHECK-009 only), OR a file or folder could not be read, a file was
-  too large, or the file limit was reached. In the last three cases `safe`
+  damaged or too large, or the file limit was reached. In the last cases `safe`
   and `suspicious` become `unknown`; `unsafe` stays.
 
 ## JSON output shape
@@ -179,7 +179,8 @@ crash a legacy console and cannot conceal the character it is flagging.
 ```
 
 `incomplete` lists what the scan left out. `errors` lists files that could not
-be read. If either is not empty, the verdict is `unknown` or `unsafe`.
+be read or checked or are damaged, and folders that could not be listed. If
+either is not empty, the verdict is `unknown` or `unsafe`.
 
 Findings are sorted by `(severity, file, line, column, rule_id)` so
 downstream tooling gets a stable ordering; JSON output uses
@@ -208,15 +209,32 @@ folder called `skills`, `agents` and so on (see the last point) only `.git`,
 Names such as `agents.md` below the root are usually documentation and are
 not read outside those folders. Program code is not read, including scripts
 that belong to a skill. A symbolic link to a folder is followed only if it is
-called `skills`, `agents` and so on, or lies below such a folder.
+called `skills`, `agents` and so on, or lies below such a folder. A folder that a
+Windows junction leads to is read once. If a closed folder is expected, leave it out
+with `--exclude`, or name the files instead of the folder.
 
 Limits: 1000 files (`--max-files`), and 512 KiB per file. Reaching either
 is reported, and the verdict is then not `safe`.
 UTF-8 with BOM auto-stripped. UTF-16 and UTF-32 are recognised by their
-byte-order mark; a damaged file of that kind is an error. An undamaged one
-is also searched as UTF-8, so that a mark in front of a plain text hides
-nothing. In other text the bytes that are not valid UTF-8 are replaced, so that
-one stray byte hides nothing either.
+byte-order mark. Such a file is also searched as UTF-8, so that a mark in
+front of a plain text hides nothing. If it is damaged, for example cut in the
+middle of a character, that is an error, and what can be read of it is still
+searched. Damage is noticed only if the bytes are not valid in the encoding that
+the mark names. In UTF-16, a text whose mark names the wrong byte order, or that
+lost an even number of bytes, is usually still valid, and the damage is not
+reported. The unrelated characters that a mark makes of a text in another
+encoding can cause findings of their own. A UTF-16 mark that does not fit is
+ignored if valid UTF-8 without a zero byte follows. Bytes of other text that
+are not valid UTF-8 are read as latin-1, so that one stray byte hides nothing
+either.
+
+In the search as UTF-8, private-use characters (SKILLCHECK-011) count only if
+valid UTF-8 without a zero byte follows the mark, because common Chinese words
+in UTF-16 contain the same bytes. A few rare pairs of Chinese characters in
+UTF-16, among common characters only in big-endian order, contain the bytes of a
+zero-width or bidi character. They give a false SKILLCHECK-005, and the file is
+then called unsafe.
+
 Ordering is deterministic (sorted directory-then-filename).
 
 ## Honest scope and limits
@@ -289,11 +307,14 @@ Produced by a human-machine hybrid intelligence, under maker-checker.
   write, are decoded and searched. Before, they were read as latin-1, so that no
   rule could match.
 - Such a file that is damaged is listed in `errors`, and the verdict is `unknown`
-  or `unsafe`.
+  or `unsafe`. What can be read of it is searched.
 - One byte that is not valid UTF-8 no longer hides invisible characters. Before,
   it made the tool read the whole file as latin-1, where they look like letters.
+- A file whose check fails unexpectedly is listed in `errors`, and the other files
+  are still judged. Before, the run ended there.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for warnings only.
+  with a traceback and exit code 1, the code for warnings only. The exit code is 2
+  even if stderr is closed.
 - Python 3.9 is the oldest supported version, because the setuptools releases that
   can build the package need it.
 

@@ -1,10 +1,10 @@
 """Core datatypes for aicontribcheck.
 
 Verdict is the machine-consumable rollup:
-  - allowed    : at least one strong ALLOW signal, no BAN
+  - allowed    : at least one strong ALLOW signal, no BAN, everything was read
   - banned     : at least one BAN signal
   - conditional: any CONDITIONAL signal without ALLOW/BAN dominating
-  - unknown    : no relevant signal found
+  - unknown    : no relevant signal found, or an ALLOW and something not read
   - conflict   : signals disagree across files (e.g. README allows, CONTRIBUTING bans)
 
 Severity is per-finding:
@@ -85,6 +85,10 @@ class RepoReport:
             out.extend(fs.findings)
         return out
 
+    def count_read(self) -> int:
+        """How many entries were read and judged. A `read_error` marks the others."""
+        return sum(fs.read_error is None for fs in self.files_scanned)
+
     def to_dict(self) -> dict:
         return {
             "root": self.root,
@@ -104,7 +108,7 @@ class RepoReport:
                 counts[f.severity.value] += 1
                 rule_counts[f.rule] = rule_counts.get(f.rule, 0) + 1
         return {
-            "files_scanned": len(self.files_scanned),
+            "files_scanned": self.count_read(),
             "counts_by_severity": counts,
             "counts_by_rule": dict(sorted(rule_counts.items())),
         }

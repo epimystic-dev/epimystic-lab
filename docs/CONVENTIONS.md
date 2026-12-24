@@ -31,9 +31,10 @@ In a linter with `--disable` or `--only`, an unknown rule id is a usage error to
 severity filter). `rc != 0` iff the tool has something the CI job should notice -
 findings, unreadable input, or an internal error. A CI script that only cares
 "did anything worth attention happen" can rely on `test $? -eq 0` uniformly across
-all twenty-one tools.
+all twenty-one tools. An internal error ends with exit code `2` and one line on
+stderr (`<tool>: internal error: ...`), because `1` means warnings only in most tools.
 
-Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-04; row 11 run 2026-09-11; row 12 run 2026-09-16; rows 13-14 run 2026-09-19; row 15 run 2026-10-30; row 16 run 2026-10-31; row 17 run 2026-11-03; row 18 run 2026-11-04; row 19 run 2026-11-05; row 20 run 2026-11-07; row 21 run 2026-12-24):
+Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-04; row 11 run 2026-09-11; row 12 run 2026-09-16; rows 13-14 run 2026-09-19; rows 15 and 21 run 2026-12-24; row 16 run 2026-10-31; row 17 run 2026-11-03; row 18 run 2026-11-04; row 19 run 2026-11-05; row 20 run 2026-11-07):
 
 | Tool           | Clean input command                                       | Findings command                                        | Clean rc | Findings rc |
 |----------------|-----------------------------------------------------------|---------------------------------------------------------|----------|-------------|
@@ -51,7 +52,7 @@ Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-0
 | mcpservercheck | `python -m mcpservercheck examples/healthy_mcp.json`      | `python -m mcpservercheck examples/weak_mcp.json`       | 0        | 2           |
 | nbshape        | `python -m nbshape examples/healthy_notebook.ipynb`       | `python -m nbshape examples/weak_notebook.ipynb`        | 0        | 2           |
 | sarifcheck     | `python -m sarifcheck examples/healthy_results.sarif`     | `python -m sarifcheck examples/weak_results.sarif`      | 0        | 2           |
-| pjhookcheck    | `python -m pjhookcheck examples/healthy_package.json`     | `python -m pjhookcheck examples/weak_package.json`      | 0        | 2           |
+| pjhookcheck    | `python -m pjhookcheck examples/healthy_package.json`     | `python examples/render_weak.py \| python -m pjhookcheck -` | 0     | 2           |
 | approvchainlint| `python -m approvchainlint examples/healthy_config.json`  | `python -m approvchainlint examples/weak_config.json`   | 0        | 2           |
 | mcptoolcheck   | `python -m mcptoolcheck examples/healthy_tooldesc.json`   | `python -m mcptoolcheck examples/weak_tooldesc.json`    | 0        | 2           |
 | agentmemcheck  | `python -m agentmemcheck examples/healthy_memstore.json`  | `python -m agentmemcheck examples/weak_memstore.json`   | 0        | 2           |
@@ -112,7 +113,8 @@ the wider output shape.
 Tools split between two conventions when a finding is present:
 
 - **Convention A - severity-blind.** `rc=1` for any finding, `rc=2` reserved for
-  usage/IO error. Followed by `jsonlcheck` and `envcheck`.
+  usage/IO error. Followed by `envcheck`, and by `jsonlcheck` except for a file that it
+  cannot read, which is `1` too.
 - **Convention B - severity-tiered.** `rc=1` for warnings only, `rc=2` for errors
   OR unrecoverable IO. Followed by `jwtcheck`, `reqcheck`, `licensechain`,
   `agentmdlint`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`,
@@ -121,7 +123,8 @@ Tools split between two conventions when a finding is present:
   (`healthy` / `needs-attention` / `unhealthy`) whose rc mapping is `0 / 1 / 2` -
   a verdict wrapper over the same severity tiers, not a separate convention. A
   fourth verdict, `unknown`, means that nothing was checked or that something was
-  left out; it is `1` by default and `2` under `--strict`.
+  left out; it is `1` by default and `2` under `--strict`. `sarifcheck` ends with `2`
+  if a file or folder could not be read, whatever the verdict.
 - **Convention C - verdict-based.** `rc` reflects a policy verdict rather than
   finding severity: `1` = `unknown` / `conditional`, `2` = `banned` / `conflict`
   (or `unsafe`). Used by `aicontribcheck` and `skillcheck`. This convention is a
@@ -204,13 +207,13 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 | Tool           | Flag                | Top-level JSON shape                                          |
 |----------------|---------------------|---------------------------------------------------------------|
 | jsonlcheck     | (no JSON mode yet)  | - |
-| envcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.2.0+; breaking restructure from pre-0.2.0 NDJSON stream; `source` is a comma-joined string of the paths the user named; `summary` carries `total_findings`, `files_scanned`, and `by_code` keyed by `D001`/`D002`/`D003`/`E001`-`E009`/`S001`/`S002` matching envcheck's native diagnostic-code vocabulary) |
+| envcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `errors` (0.2.1+; one text for each file that was not read) (0.2.0+; breaking restructure from pre-0.2.0 NDJSON stream; `source` is a comma-joined string of the paths the user named; `summary` carries `total_findings`, `files_scanned`, and `by_code` keyed by `D001`/`D002`/`D003`/`E001`-`E009`/`S001`/`S002` matching envcheck's native diagnostic-code vocabulary) |
 | jwtcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.2.0+; breaking restructure from the pre-0.2.0 JSON array; each finding is `{"rule","severity","message","key","line","col","source"}`; `summary` carries `total_findings`, `files_scanned`, and `by_severity`) |
 | reqcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.3.0+; breaking restructure from the pre-0.3.0 JSON array; findings are `Finding.to_dict()` objects; `summary` carries `total_findings`, `files_scanned`, and `by_severity`) |
 | licensechain   | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.3.0+; `tool` and `version` additive, pre-0.3.0 keys retained) |
 | aicontribcheck | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus pre-0.3.0 keys (`root`, `verdict`, `files`, `required_disclosures`, `required_attributions`, `tools_named`) (0.3.0+; `tool`, `version`, `source`, and the flat top-level `findings` list are additive; pre-0.3.0 keys retained) |
 | skillcheck     | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `verdict`, `errors`, `incomplete` (0.3.0+) |
-| agentmdlint    | `--json`            | JSON object: full report (`tool`, `version`, `root`, `files`, `findings`, `summary`, `verdict`, `exit_code`) |
+| agentmdlint    | `--json`            | JSON object: full report (`tool`, `version`, `root`, `files`, `findings`, `summary`, `verdict`, `incomplete`, `exit_code`) |
 | oraclecheck    | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `files_errored`, `findings_total`, `findings_visible`, `verdict`, `errors`, `incomplete`, `exit_code` (0.3.0+) |
 | elevatescan    | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `findings_total`, `findings_visible`, `counts`, `verdict`, `errors`, `incomplete` (0.3.0+) |
 | delegcheck     | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `files_unparsed`, `unparsed`, `counts`, `verdict`, `errors`, `incomplete`, `exit_code` (0.3.0+) |
@@ -224,6 +227,10 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 | devcontainercheck | `--json`         | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `findings`, `error`) |
 | renovatelint   | `--json`            | JSON object: full report (`tool`, `version`, `source`, `verdict`, `files_scanned`, `findings`, `error`, `summary`) |
 | replacecheck   | `--json`            | JSON object: full report (`tool`, `version`, `source`, `verdict`, `findings`, `summary`, `errors`; `files_scanned` is inside `summary`) |
+
+The version in brackets is the one that brought the wrapping shape. `incomplete` is newer
+in `skillcheck`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck` and `nbshape`,
+and so are `files_unparsed` and `unparsed`: they exist since 0.4.0.
 
 Consumers should pin the tool version and pin the shape they parse. The next
 convergence pass is expected to standardise on `--json` (boolean) and a wrapping
@@ -332,19 +339,35 @@ Present on all twenty-one linters (`jsonlcheck`, `envcheck`, `jwtcheck`, `reqche
 
 ## Input encoding
 
-Every linter assumes UTF-8 input and reports invalid UTF-8 as a structured error
-rather than crashing. Where a tool accepts stdin, `-` is the sentinel path.
-`reqcheck` (0.4.0+) also reads files with a UTF-16 or UTF-32 byte-order mark, as pip
-does.
+Every linter expects UTF-8, and none of them crashes on other bytes. Where a tool
+accepts stdin, `-` is the sentinel path. What happens to a file that is not valid
+UTF-8 depends on what the tool reads:
+
+- `jsonlcheck`, `envcheck`, `jwtcheck`, `reqcheck`, `licensechain`, `nbshape`,
+  `sarifcheck`, `mcptoolcheck`, `agentmemcheck`, `devcontainercheck` and
+  `renovatelint` report it as an error.
+- `pjhookcheck`, `approvchainlint`, `mcpservercheck` and `delegcheck` report it as an
+  error too, and still run their rules on the text read as Latin-1.
+- `aicontribcheck`, `skillcheck`, `agentmdlint`, `oraclecheck` and `elevatescan` read
+  prose or source code. They go on without a message, because old files of that kind
+  are common and ASCII patterns still match. `skillcheck` and `elevatescan` read only
+  the bytes that are not UTF-8 as Latin-1, so that one stray byte hides no invisible
+  character; the others read the whole file as Latin-1.
+
+`skillcheck` (0.5.0+), `elevatescan` (0.5.0+), `agentmdlint` (0.3.0+) and `reqcheck`
+(0.4.0+) also read files with a UTF-16 or UTF-32 byte-order mark.
 `replacecheck` reads whole trees and goes further: it also reads UTF-16 and UTF-32
 with a byte-order mark, and in a text file that is not valid UTF-8 it searches the
 bytes and counts every hit against the claim. Its record has to be valid text.
 
+How deep Python can parse JSON depends on its version. The tools that read JSON
+therefore refuse text that is nested deeper than 256 levels, on every version.
+
 ## Stored examples
 
 Examples that combine a download with a shell, a decoder with a shell, or a write
-to credential or start-up files are never stored as files. Tests put them together
-in memory. This rule dates from 2026-12-24; some samples that were stored before it
+to credential or start-up files are never stored as example files. Tests build such
+text in memory. This rule dates from 2026-12-24; some samples that were stored before it
 are still in the repository.
 
 ## What CI consumers can rely on today
@@ -360,29 +383,29 @@ are still in the repository.
 
 | Situation | Result |
 |---|---|
-| A path named on the command line does not exist | Exit `2`, also when the other named paths are fine. `jsonlcheck` exits `1`, its code for every error. |
+| A path named on the command line does not exist | Exit `2`, also when the other named paths are fine. `jsonlcheck` exits `1`, its code for every error in the input. |
 | The path exists but contains no file of the right kind | Verdict `unknown`: exit `1`, or `2` with `--strict` |
-| A file cannot be opened or parsed | Listed in `errors` or as a `-000` finding; the verdict is not `healthy` or `safe` |
-| A file was read only in part, or the scan stopped at the file limit | Listed in `incomplete`, not in `errors`; `healthy` becomes `unknown`. A worse verdict stays. |
+| A file cannot be opened or parsed, a folder cannot be listed, or the check of a file fails | Listed in `errors` or as a `-000` finding, in `agentmdlint` as `read_error` under `files`; the verdict is not `healthy` or `safe`. The other files are still judged. |
+| A file was read only in part, or the scan stopped at the file limit | Listed in `incomplete`, not in `errors`; `healthy` becomes `unknown`. A worse verdict stays, but `skillcheck` turns `suspicious` into `unknown` too. |
 
-The first row holds for all twenty linters and is locked by a missing-path test in
-each `tests/test_shared_contract.py`. The other rows hold for `skillcheck`,
-`oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`,
+The first row holds for all twenty-one linters and is locked by a missing-path test in
+the tests of each. The other rows hold for `skillcheck`,
+`agentmdlint`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`,
 `sarifcheck`, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
-`devcontainercheck` and `renovatelint`. Four limits:
+`devcontainercheck` and `renovatelint`. Three limits:
 
 - The second row describes a run in which no path yields a file. If several paths
   are named, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
   `devcontainercheck` and `renovatelint` do not mention a folder without a matching
   file beside a path that has one.
-- In a folder scan, `delegcheck` and `mcpservercheck` list a JSON file that is broken
-  or above `--max-bytes`, and does not look like a configuration of their kind as far
-  as it was read, under `unparsed`. It becomes an error under `--strict`.
-- A folder that the operating system does not let a tool list is reported by
-  `skillcheck` only; the others skip it without a message.
-- `agentmdlint` can still answer `healthy` if one of several files could not be
-  read, if a file is longer than its `--max-bytes`, or if files lie beyond its
-  `--max-files`.
+- In a folder scan, `delegcheck` and `mcpservercheck` list a JSON file that is broken,
+  not valid UTF-8 or above `--max-bytes`, and does not look like a configuration of
+  their kind as far as it was read, under `unparsed`. It becomes an error under
+  `--strict`. JSON nested deeper than 256 levels is always an error.
+- A symbolic link to a folder is not followed and not mentioned; name the folder behind
+  it. Only `skillcheck` follows those that are called `skills`, `agents` and so on, and
+  `agentmdlint` reads `.github` even if it is a link. A folder that a Windows junction
+  leads to is read once.
 
 The finer distinctions - severity tiering in the exit code, the exact JSON shape,
 `--version` availability - are per-tool and documented above.

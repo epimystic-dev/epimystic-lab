@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-from typing import Iterable, List
+from typing import Callable, Iterable, List, Optional
 
+from ._walk import walk
 from .parse import load_text
 from .rules import run_all
 from .types import Finding, Options, ScanResult, Severity, Verdict
@@ -26,20 +27,23 @@ def _looks_like_target(name: str) -> bool:
     return False
 
 
-def discover_paths(path: str) -> List[str]:
+def discover_paths(
+    path: str, onerror: Optional[Callable[[OSError], None]] = None,
+) -> List[str]:
     """Return the list of concrete devcontainer.json files reachable
     from ``path``.
 
     If ``path`` is a file, it is returned verbatim (so an explicit
     non-standard filename still gets scanned). If ``path`` is a
-    directory, we walk it looking for standard names.
+    directory, we walk it looking for standard names, and ``onerror``
+    is called for each folder that cannot be listed.
     """
     if os.path.isfile(path):
         return [path]
     if not os.path.isdir(path):
         return []
     out: List[str] = []
-    for root, _dirs, files in os.walk(path):
+    for root, _dirs, files in walk(path, onerror):
         for name in files:
             if _looks_like_target(name):
                 out.append(os.path.join(root, name))
@@ -70,31 +74,55 @@ def scan_text(content: str, path: str, options: Options) -> ScanResult:
     return r
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
+def _not_checked(path: str, problem: str, reason: str) -> ScanResult:
+    """The result for a file or a folder that could not be checked."""
+    return ScanResult(
+        findings=[Finding(
+            rule_id="DC-000",
+            severity=Severity.HIGH,
+            message=problem + ": " + reason,
+            pointer="<root>",
+            path=path,
+            hint="",
+        )],
+        files_scanned=0,
+        verdict=Verdict.UNHEALTHY,
+        error=reason,
+    )
+
+
 def scan_file(path: str, options: Options) -> ScanResult:
     try:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
+        return scan_text(content, path, options)
     except (OSError, UnicodeDecodeError) as e:
         # A binary or non-UTF-8 file is unreadable input, reported as a finding like any other
         # unreadable file rather than as a traceback.
-        return ScanResult(
-            findings=[Finding(
-                rule_id="DC-000",
-                severity=Severity.HIGH,
-                message="cannot read file: " + str(e),
-                pointer="<root>",
-                path=path,
-                hint="",
-            )],
-            files_scanned=0,
-            verdict=Verdict.UNHEALTHY,
-            error=str(e),
-        )
-    return scan_text(content, path, options)
+        return _not_checked(path, "cannot read file", str(e))
+    except Exception as e:
+        # Whatever happens to one file, the others are still checked.
+        return _not_checked(path, "cannot check file", _reason(e))
 
 
 def scan_paths(paths: Iterable[str], options: Options) -> ScanResult:
     merged = ScanResult()
+
+    def locked(e: OSError) -> None:
+        # Without this, a folder that cannot be listed would be skipped in silence.
+        merged.findings.extend(
+            _not_checked(e.filename, "cannot list folder", str(e)).findings
+        )
+
     for p in paths:
         if not os.path.exists(p):
             merged.findings.append(Finding(
@@ -106,7 +134,7 @@ def scan_paths(paths: Iterable[str], options: Options) -> ScanResult:
                 hint="check the spelling, or whether the file was moved",
             ))
             continue
-        targets = discover_paths(p)
+        targets = discover_paths(p, locked)
         for t in targets:
             r = scan_file(t, options)
             merged.findings.extend(r.findings)

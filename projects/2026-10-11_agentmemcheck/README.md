@@ -90,7 +90,7 @@ The exit code reflects the verdict:
 |---                |---:|---|
 | `healthy`         | 0  | No findings, or INFO only without `--strict`. |
 | `needs-attention` | 1  | Any MEDIUM, or INFO under `--strict`. |
-| `unhealthy`       | 2  | Any HIGH, which includes `AMC-000`: a file that cannot be read or parsed. |
+| `unhealthy`       | 2  | Any HIGH, which includes `AMC-000`: a file or folder that cannot be read, or a file that cannot be parsed or checked. |
 | `unknown`         | 1 (`2` under `--strict`) | No files scanned. |
 
 An internal error exits with 2 and one line on stderr, as does a usage error.
@@ -221,6 +221,16 @@ The healthy sibling (`examples/healthy_memstore.json`) exits 0.
   for a number with more digits than Python converts.
 - One leading byte-order mark is accepted. Before, such a file was rejected as
   invalid JSON.
+- A folder that cannot be listed is a HIGH finding `AMC-000` that names it.
+  Before, it was skipped without a word.
+  If that is expected, name the files instead of the folder.
+- Symbolic links to folders are not followed. A folder that a Windows junction
+  leads to is read once.
+- A file whose check fails unexpectedly is a HIGH finding `AMC-000` too, and the
+  other files are still checked. Before, the run ended there.
+- Half of a surrogate pair in a memory, such as the lone escape `\ud83d`, counts
+  as three bytes for AMC-011. Before, it ended the run under `--strict` or
+  `--include-info`.
 
 ## Changes in 0.3.0
 

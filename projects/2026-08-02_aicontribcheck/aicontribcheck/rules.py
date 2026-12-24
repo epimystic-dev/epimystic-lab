@@ -250,7 +250,8 @@ def rollup(report: RepoReport) -> None:
       * If any file has an AICONTRIB-001 finding => BANNED, unless another
         file has an ALLOW at higher precedence (rare) -- in which case we
         surface CONFLICT.
-      * Else if any file has an AICONTRIB-002 finding and no BAN => ALLOWED.
+      * Else if any file has an AICONTRIB-002 finding and no BAN => ALLOWED,
+        or UNKNOWN if a file or folder could not be read: it may hold a ban.
       * Else if any file has a CONDITIONAL-verdict finding
         (AICONTRIB-003/004/005/006/008) => CONDITIONAL.
       * Else => UNKNOWN, and an AICONTRIB-009 finding is added to the
@@ -306,7 +307,8 @@ def rollup(report: RepoReport) -> None:
     elif ban_files:
         report.verdict = Verdict.BANNED
     elif allow_files:
-        report.verdict = Verdict.ALLOWED
+        unread = any(fs.read_error is not None for fs in report.files_scanned)
+        report.verdict = Verdict.UNKNOWN if unread else Verdict.ALLOWED
     elif conditional_files:
         report.verdict = Verdict.CONDITIONAL
     else:

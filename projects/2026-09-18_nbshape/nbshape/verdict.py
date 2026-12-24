@@ -22,8 +22,10 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     1. No files scanned at all           -> UNKNOWN
     2. Any HIGH finding                  -> UNHEALTHY
     3. Any MEDIUM finding                -> NEEDS_ATTENTION
-    4. A file could not be scored, or was
-       left out at the file limit        -> UNKNOWN
+    4. A file could not be scored, was left
+       out at the file limit, a folder could
+       not be listed, or the parser gave up
+       on a cell                         -> UNKNOWN
     5. Only INFO findings                -> HEALTHY, or NEEDS_ATTENTION under --strict
     6. Otherwise                         -> HEALTHY
 
@@ -40,7 +42,8 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
         return Verdict.UNHEALTHY
     if has_medium:
         return Verdict.NEEDS_ATTENTION
-    if result.files_scored <= 0 or result.files_unknown > 0 or result.incomplete:
+    if (result.files_scored <= 0 or result.files_unknown > 0
+            or result.errors or result.incomplete):
         return Verdict.UNKNOWN
     if has_info:
         return Verdict.NEEDS_ATTENTION if strict else Verdict.HEALTHY

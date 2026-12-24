@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from renovatelint import scanner
 from renovatelint.cli import main
 from renovatelint.scanner import scan_file
 from renovatelint.types import Options
@@ -164,6 +166,85 @@ class ByteOrderMarkTests(TreeTestCase):
         path = self.write(NAME, "\uFEFF" + WEAK.replace("caf\u00e9", "caf\uFEFFe"))
         _rc, doc = run_json(path)
         self.assertIn("RNV-006", [f["rule_id"] for f in doc["findings"]])
+
+
+def refusing(folder, real):
+    """os.scandir() or os.listdir() that is not allowed to list one folder."""
+    def listing(path="."):
+        if os.path.abspath(path) == os.path.abspath(folder):
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return real(path)
+    return listing
+
+
+class LockedFolderTests(TreeTestCase):
+    # Permissions work differently on Windows and are ignored for root.
+    def run_locked(self, folder, *args):
+        with mock.patch("os.scandir", refusing(folder, os.scandir)), \
+                mock.patch("os.listdir", refusing(folder, os.listdir)):
+            return run_json(*args)
+
+    def assert_reported(self, folder, doc):
+        found = [(f["path"], f["rule_id"], f["severity"]) for f in doc["findings"]]
+        self.assertEqual(found, [(folder, "RNV-000", "HIGH")])
+        message = doc["findings"][0]["message"]
+        self.assertTrue(message.startswith("cannot list folder: "), message)
+        self.assertIn("Permission denied", message)
+
+    def test_a_folder_below_the_named_one(self):
+        self.write("a/" + NAME, "{}")
+        self.write("locked/" + NAME, "{}")
+        locked = os.path.join(self.dir, "locked")
+        self.assertEqual(run_json(self.dir)[0], 0)
+        rc, doc = self.run_locked(locked, self.dir)
+        self.assertEqual((rc, doc["verdict"], doc["files_scanned"]), (2, "unhealthy", 1))
+        self.assert_reported(locked, doc)
+
+    def test_the_named_folder(self):
+        self.write(NAME, "{}")
+        rc, doc = self.run_locked(self.dir, self.dir)
+        self.assertEqual((rc, doc["verdict"], doc["files_scanned"]), (2, "unhealthy", 0))
+        self.assert_reported(self.dir, doc)
+
+
+class Unprintable(Exception):
+    def __str__(self):
+        raise RuntimeError("no text")
+
+
+class OneFileTests(TreeTestCase):
+    def run_with(self, bad, error):
+        """Scan the folder; judging the file bad raises error."""
+        real = scanner.run_all
+
+        def judge(*args, **kwargs):
+            if bad in args:
+                raise error
+            return real(*args, **kwargs)
+
+        with mock.patch.object(scanner, "run_all", judge):
+            return run_json(self.dir)
+
+    def test_the_other_files_are_still_judged(self):
+        bad, good = self.write("a/" + NAME, WEAK), self.write("b/" + NAME, WEAK)
+        for error, reason in ((RecursionError("too deep"), "RecursionError: too deep"),
+                              (ValueError("x\ny"), "ValueError: x\\ny"),
+                              (Unprintable(), "Unprintable: (no message)")):
+            with self.subTest(error=reason):
+                rc, doc = self.run_with(bad, error)
+                self.assertEqual((rc, doc["verdict"]), (2, "unhealthy"))
+                self.assertEqual([(f["path"], f["message"]) for f in doc["findings"]
+                                  if f["rule_id"] == "RNV-000"],
+                                 [(bad, "cannot check file: " + reason)])
+                self.assertIn((good, "RNV-003"),
+                              [(f["path"], f["rule_id"]) for f in doc["findings"]])
+
+    def test_an_interrupt_ends_the_run(self):
+        bad = self.write(NAME, WEAK)
+        for error in (KeyboardInterrupt(), SystemExit(3)):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(type(error)):
+                    self.run_with(bad, error)
 
 
 class CommandLineTests(TreeTestCase):

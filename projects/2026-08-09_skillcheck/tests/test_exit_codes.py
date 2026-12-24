@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
+
+from skillcheck import cli
 
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,6 +38,28 @@ sys.exit(m.main())
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, "")
         self.assertEqual(p.stderr, "skillcheck: internal error: RuntimeError: x\\ny \\u202e\n")
+
+    def test_exit_code_of_a_process_that_cannot_write_to_stderr(self):
+        # Python flushes its own stderr again at exit. A failure there would
+        # replace the exit code with 120.
+        project = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = ("import sys\nfrom skillcheck import cli\n"
+                "def broken(*args, **kwargs):\n    raise RuntimeError('x')\n"
+                "cli._main = broken\nsys.exit(cli.main([]))\n")
+        with open(__file__, "rb") as read_only:
+            r = subprocess.run([sys.executable, "-c", code], cwd=project, timeout=60,
+                               stdout=subprocess.DEVNULL, stderr=read_only)
+        self.assertEqual(r.returncode, 2)
+
+    def test_crash_whose_message_cannot_be_read(self):
+        class Unprintable(Exception):
+            def __str__(self):
+                raise RuntimeError("no text")
+
+        err = io.StringIO()
+        with mock.patch.object(cli, "_main", side_effect=Unprintable):
+            self.assertEqual(cli.main([], stderr=err), 2)
+        self.assertEqual(err.getvalue(), "skillcheck: internal error: Unprintable: (no message)\n")
 
 
 if __name__ == "__main__":  # pragma: no cover

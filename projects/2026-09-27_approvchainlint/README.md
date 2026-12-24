@@ -75,7 +75,7 @@ the walker matches these file names by default: `settings.json`,
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
 | 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule that crashed |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a folder that cannot be listed, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule or file whose check crashed |
 | 2 | A usage error, or an internal error: the run did not finish, and stderr says so in one line |
 
 Findings go to **stdout**; summary lines, errors, and the verdict go
@@ -156,7 +156,8 @@ group, including the authors of arXiv 2609.28586.
   and exit 1, the code for MEDIUM findings only.
 - A crash inside one rule is an error (exit 2) that names the rule, and the other
   rules still run. Before, it was an INFO finding, hidden by default, and the file
-  could be called healthy.
+  could be called healthy. In Python, `rules.run_all()` now returns the findings and
+  the errors, as two lists.
 - A `ttl_seconds` too large for a float, such as `1e999`, is reported by AC-002.
   Before, it made that rule crash.
 - A file that is not valid UTF-8 is an error (exit 2) that names the first bad
@@ -165,6 +166,13 @@ group, including the authors of arXiv 2609.28586.
 - JSON nested deeper than 256 levels is an error (exit 2), on every Python
   version. Before, the run could end with a traceback and exit 1. The same goes
   for a number with more digits than Python converts.
+- A folder that cannot be listed is an error (exit 2) that names it. Before, it
+  was skipped without a word.
+  If that is expected, name the files instead of the folder.
+- Symbolic links to folders are not followed. A folder that a Windows junction
+  leads to is read once.
+- A file whose check fails unexpectedly is an error (exit 2) too, and the other
+  files are still checked. Before, the run ended there.
 
 ## Changes in 0.2.0
 

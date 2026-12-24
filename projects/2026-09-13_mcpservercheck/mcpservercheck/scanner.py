@@ -6,6 +6,7 @@ import re
 from dataclasses import replace
 from typing import List, Sequence, Tuple
 
+from ._walk import walk
 from .parse import is_too_deep, load_json, load_jsonl, strip_bom
 from .rules import run_rules
 from .types import Finding, ScanResult
@@ -57,8 +58,11 @@ def _matches_any(name: str, globs: Sequence[str]) -> bool:
 
 
 def discover_counted(root: str, globs: Sequence[str] = DEFAULT_GLOBS,
-                     max_files: int = DEFAULT_MAX_FILES):
-    """Return (files, matched): at most max_files files, and how many matched."""
+                     max_files: int = DEFAULT_MAX_FILES, onerror=None):
+    """Return (files, matched): at most max_files files, and how many matched.
+
+    onerror is called with the OSError of each folder that cannot be listed.
+    """
     if not os.path.exists(root):
         return [], 0
     if os.path.isfile(root):
@@ -67,7 +71,7 @@ def discover_counted(root: str, globs: Sequence[str] = DEFAULT_GLOBS,
         return [], 0
     hits: List[str] = []
     matched = 0
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in walk(root, onerror):
         dirnames.sort()
         for fn in sorted(filenames):
             if _matches_any(fn, globs):
@@ -154,15 +158,33 @@ def _is_relevant(root: str, path: str, text) -> bool:
     return _RELEVANT_KEY_RE.search(text.replace("\0", "")) is not None
 
 
+def _reason(exc: Exception) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
 def scan_path(root: str, globs: Sequence[str] = DEFAULT_GLOBS, disabled=frozenset(),
               max_files: int = DEFAULT_MAX_FILES, max_bytes: int = DEFAULT_MAX_BYTES) -> ScanResult:
-    files, matched = discover_counted(root, globs=globs, max_files=max_files)
+    locked: List[OSError] = []
+    files, matched = discover_counted(root, globs=globs, max_files=max_files,
+                                      onerror=locked.append)
     all_findings: List[Finding] = []
-    errors: List[str] = []
+    errors: List[str] = [
+        "read-error: " + str(e.filename) + ": cannot list folder: " + str(e)
+        for e in locked
+    ]
     unparsed: List[Tuple[str, str]] = []
     incomplete: List[str] = []
     for p in files:
-        fs, err, text = _scan(p, disabled, max_bytes)
+        try:
+            fs, err, text = _scan(p, disabled, max_bytes)
+        except Exception as e:
+            # Whatever happens to one file, the others are still checked.
+            fs, err, text = [], "read-error: " + p + ": cannot check file: " + _reason(e), None
         all_findings.extend(fs)
         if err is None:
             continue

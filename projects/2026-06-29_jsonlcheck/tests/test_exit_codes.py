@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+from jsonlcheck import __main__ as command
 
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +41,28 @@ sys.exit(m.main())
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, "")
         self.assertEqual(p.stderr, "jsonlcheck: internal error: RuntimeError: x\\ny \\u202e\n")
+
+    def test_exit_code_of_a_process_that_cannot_write_to_stderr(self):
+        # Python flushes its own stderr again at exit. A failure there would
+        # replace the exit code with 120.
+        code = ("import sys\nfrom jsonlcheck import __main__ as m\n"
+                "def broken(*args, **kwargs):\n    raise RuntimeError('x')\n"
+                "m._main = broken\nsys.exit(m.main())\n")
+        with open(__file__, "rb") as read_only:
+            r = subprocess.run([sys.executable, "-c", code], cwd=PROJECT_ROOT, timeout=60,
+                               stdout=subprocess.DEVNULL, stderr=read_only)
+        self.assertEqual(r.returncode, 2)
+
+    def test_crash_whose_message_cannot_be_read(self):
+        class Unprintable(Exception):
+            def __str__(self):
+                raise RuntimeError("no text")
+
+        err = io.StringIO()
+        with mock.patch.object(command, "_main", side_effect=Unprintable), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(command.main(), 2)
+        self.assertEqual(err.getvalue(), "jsonlcheck: internal error: Unprintable: (no message)\n")
 
 
 class HostileFiles(unittest.TestCase):

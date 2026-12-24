@@ -105,6 +105,6 @@ class ScanResult:
     #: input produced which payload. Default "" preserves backward
     #: compatibility with pre-0.3.0 direct ScanResult construction.
     source: str = ""
-    #: What the run left out, for example files beyond --max-files. Not an
-    #: error, but the verdict cannot be healthy.
+    #: What the run left out: files beyond --max-files, and cells that the
+    #: parser gave up on. Not an error, but the verdict cannot be healthy.
     incomplete: Tuple[str, ...] = field(default_factory=tuple)

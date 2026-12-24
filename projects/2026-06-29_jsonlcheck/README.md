@@ -143,8 +143,11 @@ The tests have no external dependencies.
   instead of ending the run with a traceback.
 - A number with more digits than Python converts (4,300) has the code
   `parse-error`. It had the code `duplicate-key`.
+- A file whose check fails unexpectedly is reported as `read-error` (exit 1), and
+  the files after it are still checked. Before, the run ended there.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for errors in the input.
+  with a traceback and exit code 1, the code for errors in the input. The exit code
+  is 2 even if stderr is closed.
 
 ## License
 

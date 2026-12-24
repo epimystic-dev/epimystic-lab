@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Sequence
+from typing import Iterable, Iterator, Sequence
 
 from . import __version__
-from .core import Options, Severity, check_path, check_stream
+from .core import Issue, Options, Severity, check_path, check_stream
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -31,6 +31,25 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-issues", type=int, default=None, metavar="N", help="stop after N issues (per file)")
     p.add_argument("--quiet", action="store_true", help="suppress per-issue output; only set exit code")
     return p
+
+
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
+def _judged(issues: Iterable[Issue]) -> Iterator[Issue]:
+    """The issues of one file. If its check fails, that is an issue as well."""
+    try:
+        yield from issues
+    except Exception as exc:
+        # Whatever happens to one file, the others are still checked.
+        yield Issue(line=0, column=None, code="read-error",
+                    message="cannot check file: " + _reason(exc))
 
 
 def _main(argv: Sequence[str] | None = None) -> int:
@@ -57,7 +76,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
         else:
             issues = check_path(path, options=opts)
             label = path
-        for issue in issues:
+        for issue in _judged(issues):
             if not args.quiet:
                 sys.stderr.write(issue.format(label) + "\n")
             if issue.severity == Severity.ERROR:
@@ -70,8 +89,12 @@ def main(*args, **kwargs) -> int:
     try:
         return _main(*args, **kwargs)
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("jsonlcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        try:
+            sys.stderr.write("jsonlcheck: internal error: %s\n" % _reason(exc))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            sys.stderr = None
         return 2
 
 

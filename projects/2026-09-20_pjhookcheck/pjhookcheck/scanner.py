@@ -5,8 +5,9 @@ from __future__ import annotations
 import fnmatch
 import os
 import sys
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
+from ._walk import walk
 from .parse import decode_checked, load_json, read_text_checked
 from .rules import run_all
 from .types import Finding, Options, ScanResult, Severity
@@ -34,15 +35,17 @@ def _matches_any(name: str, patterns: Sequence[str]) -> bool:
     return False
 
 
-def discover_counted(paths: Iterable[str], globs: Sequence[str],
-                     max_files: int) -> Tuple[List[str], int]:
+def discover_counted(paths: Iterable[str], globs: Sequence[str], max_files: int,
+                     onerror: Optional[Callable[[OSError], None]] = None,
+                     ) -> Tuple[List[str], int]:
     """Expand a list of paths into a sorted, deduplicated list of files.
 
     A path that is a file is kept verbatim if it matches any glob (or if
     globs is empty). A path that is a directory is walked; each file
     inside is checked against globs. The path "-" is standard input and is
     always kept. The result is bounded by max_files; the second value is
-    the number of files that matched.
+    the number of files that matched. onerror is called for each folder
+    that cannot be listed.
     """
     out: List[str] = []
     seen = set()
@@ -63,7 +66,7 @@ def discover_counted(paths: Iterable[str], globs: Sequence[str],
                     out.append(p)
             continue
         if os.path.isdir(p):
-            for root, _dirs, files in os.walk(p):
+            for root, _dirs, files in walk(p, onerror):
                 for f in files:
                     rel = os.path.join(root, f)
                     tail = os.path.relpath(rel, p).replace("\\", "/")
@@ -130,13 +133,24 @@ def _scan_decoded(text: str, bad_byte: Optional[int], path: str,
     return findings, errors
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
 def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> ScanResult:
-    files, matched = discover_counted(paths, globs, options.max_files)
+    locked: List[OSError] = []
+    files, matched = discover_counted(paths, globs, options.max_files, locked.append)
     all_findings: List[Finding] = []
     all_errors: List[str] = [
         f"path does not exist: {p}" for p in paths
         if p != STDIN_PATH and not os.path.exists(p)
     ]
+    all_errors.extend(f"{exc.filename}: cannot list folder: {exc}" for exc in locked)
     incomplete: List[str] = []
     if matched > len(files):
         incomplete.append(
@@ -144,7 +158,12 @@ def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> 
             "candidate files; raise --max-files"
         )
     for f in files:
-        fs, errs = scan_file(f, options)
+        try:
+            fs, errs = scan_file(f, options)
+        except Exception as exc:
+            # Whatever happens to one file, the others are still checked.
+            name = STDIN_NAME if f == STDIN_PATH else f
+            fs, errs = [], [f"{name}: cannot check file: {_reason(exc)}"]
         all_findings.extend(fs)
         all_errors.extend(errs)
     all_findings.sort(key=Finding.sort_key)

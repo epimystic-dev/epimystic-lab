@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
 from . import __version__, patterns
 from .rules import run_rules, rollup
@@ -64,17 +64,36 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return "%s: %s" % (type(exc).__name__, text)
+
+
 def scan_repo(root: str) -> RepoReport:
     report = RepoReport(root=os.path.abspath(root))
-    for kind, path in discover_policy_files(root):
+    locked: List[Tuple[str, str]] = []
+    for kind, path in discover_policy_files(root, locked):
         fs = FileScan(path=path, kind=kind)
-        text, err = read_policy_file(path)
-        if err is not None:
-            fs.read_error = err
-        else:
-            assert text is not None
-            run_rules(fs, text)
+        # Whatever happens to one file, the others are still judged. Findings
+        # made before a failure stay: a ban is a ban.
+        try:
+            text, err = read_policy_file(path)
+            if err is not None:
+                fs.read_error = err
+            else:
+                assert text is not None
+                run_rules(fs, text)
+        except Exception as exc:
+            fs.read_error = f"not judged: {_reason(exc)}"
         report.files_scanned.append(fs)
+    for path, err in locked:
+        report.files_scanned.append(
+            FileScan(path=path, kind="folder", read_error=err)
+        )
     rollup(report)
     return report
 
@@ -140,8 +159,12 @@ def main(*args, **kwargs):
     try:
         return _main(*args, **kwargs)
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
-        sys.stderr.write("aicontribcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        try:
+            sys.stderr.write("aicontribcheck: internal error: %s\n" % _reason(exc))
+        except Exception:
+            # stderr is closed or full; the exit code still counts. Python would
+            # flush sys.stderr again at exit and end with 120.
+            sys.stderr = None
         return 2
 
 

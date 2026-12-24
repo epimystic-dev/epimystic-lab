@@ -199,7 +199,8 @@ reservoir; 6-sigma binomial window for Bernoulli).
   one group, so labels were missing from the sample. A sample of data that mixes
   them has more records now. The lists `[1]` and `[1.0]` are one group now.
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for an empty sample.
+  with a traceback and exit code 1, the code for an empty sample. The exit code is
+  2 even if stderr is closed.
 - Python 3.9 is the oldest supported version, because the setuptools releases that
   can build the package need it.
 

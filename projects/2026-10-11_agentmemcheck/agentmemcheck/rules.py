@@ -701,7 +701,8 @@ def _check_oversize(
 ):
     name = entry_id(entry, pointer)
     text = entry_content(entry)
-    n = len(text.encode("utf-8"))
+    # JSON can escape half a surrogate pair, which plain UTF-8 refuses.
+    n = len(text.encode("utf-8", "surrogatepass"))
     if n < options.oversize_cap_bytes:
         return []
     return [Finding(

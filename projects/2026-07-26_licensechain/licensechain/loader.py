@@ -46,6 +46,8 @@ import json
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Iterable, Tuple
 
+from . import _jsonguard
+
 
 ALLOWED_ROLES = {"dataset", "model", "application", "library", "other"}
 
@@ -231,6 +233,9 @@ def load_manifest(source) -> Chain:
     Otherwise source is treated as the JSON text itself.
 
     A file-like object with a .read() method is also accepted.
+
+    Raises LoadError if a path cannot be read or the text is not a manifest.
+    What source.read() itself raises is passed on.
     """
     import os
 
@@ -252,11 +257,11 @@ def load_manifest(source) -> Chain:
                 raise LoadError(
                     f"manifest path is a directory, not a file: {s}"
                 )
-            if not os.path.exists(s):
-                raise LoadError(f"manifest file not found: {s}")
             try:
                 with open(s, "r", encoding="utf-8-sig") as f:
                     text = f.read()
+            except (FileNotFoundError, NotADirectoryError):
+                raise LoadError(f"manifest file not found: {s}") from None
             except PermissionError as e:
                 raise LoadError(
                     f"permission denied reading manifest: {s}"
@@ -266,6 +271,11 @@ def load_manifest(source) -> Chain:
                     f"manifest is not valid UTF-8: {s} "
                     f"(byte {e.start}: {e.reason})"
                 ) from e
+            except (OSError, ValueError) as e:
+                # A name the system refuses (Windows: "*.json"; anywhere: too
+                # long, or with a NUL), or a read that fails halfway.
+                reason = getattr(e, "strerror", None) or e
+                raise LoadError(f"cannot read manifest: {s} ({reason})") from e
     else:
         raise LoadError(
             f"unsupported source type {type(source).__name__}: "
@@ -273,8 +283,12 @@ def load_manifest(source) -> Chain:
         )
 
     try:
-        data = json.loads(text)
+        data = _jsonguard.loads(text)
     except json.JSONDecodeError as e:
         raise LoadError(f"manifest is not valid JSON: {e}") from e
+    except ValueError as e:
+        # Bytes in no encoding JSON allows, or a number with more digits than
+        # Python converts.
+        raise LoadError(f"manifest cannot be decoded: {e}") from e
 
     return _from_dict(data)

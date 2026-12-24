@@ -111,6 +111,11 @@ class ExitCodeTests(unittest.TestCase):
     def test_hard_error_does_not_change_a_healthy_verdict(self):
         self.assertEqual(exit_code_for(Verdict.HEALTHY, hard_error=True), 0)
 
+    def test_hard_error_leaves_a_verdict_from_findings(self):
+        for severity, code in ((Severity.MEDIUM, 1), (Severity.HIGH, 2)):
+            verdict = compute_verdict(result(severity, errors=("read-error: b.sarif",)))
+            self.assertEqual(exit_code_for(verdict, hard_error=True), code)
+
     def test_strict_does_not_escalate_needs_attention(self):
         self.assertEqual(exit_code_for(Verdict.NEEDS_ATTENTION, strict=True), 1)
 

@@ -37,13 +37,13 @@ class TestReadText(unittest.TestCase):
         finally:
             os.unlink(p)
 
-    def test_latin1_fallback(self):
+    def test_a_byte_that_is_not_utf8_is_read_as_latin1(self):
         with tempfile.NamedTemporaryFile("wb", delete=False, suffix=".md") as f:
-            f.write(b"caf\xe9")  # latin-1 e-acute
+            f.write(b"caf\xe9 x")  # latin-1 e-acute
             p = Path(f.name)
         try:
             out = read_text(p, 1024)
-            self.assertEqual(out, "café")
+            self.assertEqual(out, "caf\u00E9 x")
         finally:
             os.unlink(p)
 

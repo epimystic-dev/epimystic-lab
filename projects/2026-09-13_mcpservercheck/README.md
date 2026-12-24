@@ -60,7 +60,8 @@ valid UTF-8, or is larger than `--max-bytes`, is an **error** if
 - its text contains one of the keys `mcpServers`, `servers`, `command`, `args`.
 
 A file that cannot be opened, or whose JSON is nested too deeply, is always an
-error. Any other file of this kind is probably test data or a template: it is
+error, and so are a file whose check fails unexpectedly and a folder that cannot
+be listed. Any other file of this kind is probably test data or a template: it is
 counted in `files_unparsed`, listed under `unparsed` in the JSON report, and an
 error only with `--strict`. The same goes for a file above `--max-bytes` in whose
 first `--max-bytes` bytes none of these keys appears. Such a file does not change
@@ -216,6 +217,13 @@ server, or any AI / dev-tool vendor.
   version and in a folder scan too. Before, the result depended on the version.
 - In a folder, a file in UTF-16 that holds one of the relevant keys is an error.
   Before, the keys were not recognised and the file was only counted.
+- A folder that cannot be listed is an error (exit 2) that names it. Before, it
+  was skipped without a word.
+  If that is expected, name the files instead of the folder.
+- Symbolic links to folders are not followed. A folder that a Windows junction
+  leads to is read once.
+- A file whose check fails unexpectedly is an error (exit 2) too, and the other
+  files are still checked. Before, the run ended there.
 
 ## Changes in 0.4.0
 

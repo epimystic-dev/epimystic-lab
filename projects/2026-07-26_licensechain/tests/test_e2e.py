@@ -40,6 +40,19 @@ class E2ESmokeTests(unittest.TestCase):
         for rule in ("LIC-004", "LIC-006", "LIC-009", "LIC-011"):
             self.assertIn(rule, out, f"expected {rule} in output:\n{out}")
 
+    def test_readme_shows_the_real_report(self):
+        path = os.path.join(EXAMPLES, "bad_chain.json")
+        _code, out, _err = _run([path])
+        # The first line names the path, which differs between machines.
+        shown = (
+            "$ licensechain examples/bad_chain.json\n"
+            "# licensechain report for examples/bad_chain.json\n"
+            + out.split("\n", 1)[1]
+        )
+        readme = os.path.join(os.path.dirname(EXAMPLES), "README.md")
+        with open(readme, encoding="utf-8") as fh:
+            self.assertIn(shown, fh.read())
+
     def test_mixed_chain_is_clean_or_warn_only(self):
         path = os.path.join(EXAMPLES, "mixed_chain.json")
         code, out, _err = _run([path])

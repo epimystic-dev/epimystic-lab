@@ -49,6 +49,7 @@ def format_json(report: ScanReport, cfg: Config, strict: bool = False, include_i
             for fr in report.file_reports
         ],
         "findings": [_finding_dict(f) for f in findings],
+        "incomplete": list(report.incomplete),
     }
     return json.dumps(payload, sort_keys=True, indent=2)
 
@@ -100,11 +101,16 @@ def format_text(report: ScanReport, cfg: Config, strict: bool = False, include_i
         + " scanned / " + str(len(report.file_reports)) + " seen"
     )
     lines.append("verdict: " + verdict.value + " (exit " + str(exit_code) + ")")
+    for fr in report.file_reports:
+        if fr.read_error is not None:
+            lines.append("not read: " + fr.path + ": " + fr.read_error)
+    for note in report.incomplete:
+        lines.append("incomplete: " + note)
 
     if not findings:
         if verdict == Verdict.HEALTHY:
             lines.append("no findings")
-        elif verdict == Verdict.UNKNOWN:
+        elif not report.file_reports:
             lines.append("no instruction files found")
         else:
             lines.append("no findings above the display threshold")

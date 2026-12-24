@@ -10,7 +10,7 @@ directly against the ``python -m envcheck`` subprocess entry point:
 
 A fourth invariant locks the JSON top-level shape documented in
 ``docs/CONVENTIONS.md`` Structured output: a ``--json`` run emits a single
-wrapping object ``{tool, version, source, findings, summary}`` so a CI
+wrapping object ``{tool, version, source, findings, summary, errors}`` so a CI
 consumer aggregating JSON across several lab linters can tell envcheck's
 payload apart in-band and read the summary rollup from a known path.
 
@@ -144,6 +144,7 @@ class SharedContractInvariants(unittest.TestCase):
         self.assertEqual(summary["total_findings"], 0)
         self.assertEqual(summary["files_scanned"], 2)
         self.assertIsInstance(summary["by_code"], dict)
+        self.assertEqual(payload["errors"], [])
 
 
 if __name__ == "__main__":  # pragma: no cover

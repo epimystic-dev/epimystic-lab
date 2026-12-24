@@ -110,6 +110,14 @@ crash a legacy console and cannot conceal the character it is echoing.
 INFO-only findings do not change the exit code by default; under `--strict`
 they promote the verdict to `needs-attention`.
 
+A file that cannot be read or checked, or a folder that cannot be listed, makes the
+verdict `unhealthy`. The report names it with the reason, in the JSON report as
+`read_error` under `files`. If a file is longer than `--max-bytes`, files lie beyond
+`--max-files`, or a file in UTF-16 or UTF-32 is damaged, for example cut in the
+middle of a character, `incomplete` says so, and `healthy` becomes `unknown`. A worse
+verdict stays. Only the named folder and `.github` are searched. If a closed folder
+is expected, name the files instead of the folder.
+
 ## Rules
 
 | Rule           | Severity        | Signal                                                                 |
@@ -172,8 +180,14 @@ All thresholds are CLI flags with conservative defaults:
   not enough for reflow.
 - English-heavy. The imperative-modal list is English-language conventional.
 - A file is read as UTF-8, or as UTF-16 or UTF-32 if it starts with that
-  byte-order mark; damaged characters become U+FFFD. Other text that is not valid
-  UTF-8 is read as latin-1. Line and column numbers refer to the decoded text
+  byte-order mark; damaged characters become U+FFFD. Damage is noticed only if the
+  bytes are not valid in the encoding that the mark names. In UTF-16, a text whose
+  mark names the wrong byte order, or that lost an even number of bytes, is usually
+  still valid, and the damage is not reported. Such a file is also read as if
+  it had no mark. If that gives a finding above INFO, its findings are reported too,
+  so that a mark in front of a plain text hides nothing. A UTF-16 mark that does not
+  fit is ignored if valid UTF-8 without a zero byte follows. Other text that is not
+  valid UTF-8 is read as latin-1. Line and column numbers refer to the decoded text
   without the byte-order mark.
 - Rule AGENTMD-004 (missing rationale) is heuristic and lives at INFO severity
   precisely because rationale placement is stylistic; treat it as guidance,
@@ -215,8 +229,15 @@ paper's methodology, benchmark, and any reference code were not consulted.
 - Files in UTF-16 or UTF-32 with a byte-order mark, which some Windows programs
   write, are decoded and linted. Before, they were read as latin-1, so that almost
   no rule could match.
+- A file that cannot be read or checked, or a folder that cannot be listed, makes the
+  verdict `unhealthy` (exit 2), and the other files are still linted. Before, a
+  healthy file beside it gave `healthy`, and by itself it gave `unknown`.
+- If `--max-bytes` or `--max-files` leaves something out, or a file in UTF-16 or
+  UTF-32 is damaged, the report says so in `incomplete`, and `healthy` becomes
+  `unknown` (exit 1; exit 2 with `--strict`).
 - An internal error ends with exit code 2 and one line on stderr. Before, it ended
-  with a traceback and exit code 1, the code for warnings only.
+  with a traceback and exit code 1, the code for warnings only. The exit code is 2
+  even if stderr is closed.
 - Python 3.9 is the oldest supported version, because the setuptools releases that
   can build the package need it.
 

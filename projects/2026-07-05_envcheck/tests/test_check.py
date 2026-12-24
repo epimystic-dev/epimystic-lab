@@ -98,5 +98,13 @@ class MaxIssues(unittest.TestCase):
         self.assertEqual(len(check(t, e, CheckOptions(max_issues=2))), 2)
 
 
+class PublicNames(unittest.TestCase):
+    def test_options_can_be_imported_as_the_readme_shows(self):
+        import envcheck
+
+        self.assertIs(envcheck.CheckOptions, CheckOptions)
+        self.assertIn("CheckOptions", envcheck.__all__)
+
+
 if __name__ == "__main__":
     unittest.main()

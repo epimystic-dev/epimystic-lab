@@ -138,6 +138,19 @@ class CLIBehavior(CLIFixture):
         return str(p)
 
 
+    def test_a_limit_never_hides_every_issue(self):
+        self._write(".env.example", "A=1\nB=2\nC=3\n")
+        self._write(".env", "A=1\n")
+        for limit, code, lines in (("0", 2, 0), ("-1", 2, 0), ("1", 1, 1), ("9", 1, 2)):
+            buf_out, buf_err = io.StringIO(), io.StringIO()
+            with self.subTest(limit=limit), redirect_stdout(buf_out), redirect_stderr(buf_err):
+                try:
+                    rc = main([".env.example", ".env", "--max-issues", limit])
+                except SystemExit as exc:
+                    rc = exc.code
+                self.assertEqual((rc, len(buf_out.getvalue().splitlines())), (code, lines))
+
+
 class JsonAliasFlag(CLIFixture):
     """`--json` is a boolean shortcut for `--format json`. Convergence step
     toward the single flag name documented in docs/CONVENTIONS.md; before

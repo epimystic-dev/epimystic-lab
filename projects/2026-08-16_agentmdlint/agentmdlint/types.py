@@ -63,6 +63,10 @@ class ScanReport:
     root: str
     file_reports: List[FileReport] = field(default_factory=list)
     scan_errors: List[str] = field(default_factory=list)
+    # What the scan left out: files beyond max_files, the rest of a file beyond
+    # max_bytes, or damaged characters. Not an error, but the verdict cannot be
+    # healthy.
+    incomplete: List[str] = field(default_factory=list)
 
     def all_findings(self) -> List[Finding]:
         out: List[Finding] = []

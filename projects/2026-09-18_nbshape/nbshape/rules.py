@@ -1310,10 +1310,5 @@ def run_rules(ctx: RuleContext, disabled=frozenset()) -> Tuple[List[Finding], bo
     for rule in ALL_RULES:
         if rule.gate or rule.id in disabled:
             continue
-        try:
-            findings.extend(rule.check_fn(ctx))
-        except RecursionError:
-            # A pathologically nested structure defeated one rule. Report the
-            # rest rather than failing the whole file.
-            continue
+        findings.extend(rule.check_fn(ctx))
     return findings, False

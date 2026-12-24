@@ -15,6 +15,8 @@ def compute_verdict(report: ScanReport, cfg: Config, strict: bool = False) -> Tu
       UNHEALTHY       -> 2
       UNKNOWN         -> 1 default / 2 strict
     Findings-only info escalates NEEDS_ATTENTION under --strict.
+    A file or folder that could not be read is UNHEALTHY. If something was left
+    out, HEALTHY becomes UNKNOWN.
     """
     findings = report.all_findings()
 
@@ -22,13 +24,13 @@ def compute_verdict(report: ScanReport, cfg: Config, strict: bool = False) -> Tu
     has_medium = any(f.severity == Severity.MEDIUM for f in findings)
     has_info = any(f.severity == Severity.INFO for f in findings)
 
-    if has_high:
+    if has_high or any(fr.read_error is not None for fr in report.file_reports):
         return Verdict.UNHEALTHY, 2
 
     if has_medium:
         return Verdict.NEEDS_ATTENTION, 1
 
-    if report.files_scanned() == 0:
+    if report.files_scanned() == 0 or report.incomplete:
         return Verdict.UNKNOWN, 2 if strict else 1
 
     if has_info:

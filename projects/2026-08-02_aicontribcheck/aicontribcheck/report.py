@@ -68,7 +68,7 @@ def format_text(report: RepoReport) -> str:
     lines = []
     lines.append(f"aicontribcheck :: {report.root}")
     lines.append(f"  verdict         : {report.verdict.value}")
-    lines.append(f"  files scanned   : {len(report.files_scanned)}")
+    lines.append(f"  files scanned   : {report.count_read()}")
     lines.append(f"  tools named     : {', '.join(report.tools_named) or '-'}")
     lines.append(
         f"  disclosures req : "
@@ -78,6 +78,9 @@ def format_text(report: RepoReport) -> str:
         f"  attributions req: "
         + ("; ".join(report.required_attributions) or "-")
     )
+    for fs in report.files_scanned:
+        if fs.read_error is not None:
+            lines.append(f"  not read        : {fs.path}: {fs.read_error}")
     lines.append("")
     findings = report.all_findings()
     findings_sorted = sorted(

@@ -14,6 +14,7 @@ import os
 import zlib
 from typing import FrozenSet, List, Sequence, Tuple
 
+from ._walk import walk
 from .parse import (
     PositionLookup,
     build_index,
@@ -49,6 +50,7 @@ def discover_counted(
     root: str,
     globs: Sequence[str] = DEFAULT_GLOBS,
     max_files: int = DEFAULT_MAX_FILES,
+    onerror=lambda error: None,
 ) -> Tuple[List[str], int]:
     """Discover SARIF files under `root`.
 
@@ -56,7 +58,8 @@ def discover_counted(
 
     A path given directly on the command line is scanned whatever it is
     named, so `sarifcheck results.json` works. A directory walk applies the
-    globs. Symlinked directories are not followed.
+    globs. Symlinked directories are not followed. `onerror` is called with
+    the OSError of each folder that cannot be listed.
     """
     if not os.path.exists(root):
         return [], 0
@@ -64,7 +67,7 @@ def discover_counted(
         return [root], 1
     hits: List[str] = []
     matched = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in walk(root, onerror):
         dirnames.sort()
         for name in sorted(filenames):
             if _matches_any(name, globs):
@@ -110,7 +113,7 @@ def scan_file(
 
     Returns (findings, errors, notes, partial). `errors` non-empty means the
     file could not be analysed at all, which the caller turns into verdict
-    unknown and exit code 2.
+    unknown and exit code 2 unless there are HIGH or MEDIUM findings.
     """
     errors: List[str] = []
     notes: List[str] = []
@@ -183,6 +186,15 @@ def scan_file(
     return findings, errors, notes, index.any_external_property_files
 
 
+def _reason(exc: BaseException) -> str:
+    """The type and the text of an exception, on one line of plain ASCII."""
+    try:
+        text = ascii(str(exc))[1:-1]
+    except Exception:
+        text = "(no message)"
+    return type(exc).__name__ + ": " + text
+
+
 def scan_path(
     root: str,
     options: Options,
@@ -190,9 +202,15 @@ def scan_path(
     max_files: int = DEFAULT_MAX_FILES,
     max_bytes: int = DEFAULT_MAX_BYTES,
 ) -> ScanResult:
-    files, matched = discover_counted(root, globs=globs, max_files=max_files)
+    locked: List[OSError] = []
+    files, matched = discover_counted(
+        root, globs=globs, max_files=max_files, onerror=locked.append
+    )
     all_findings: List[Finding] = []
-    errors: List[str] = []
+    errors: List[str] = [
+        "read-error: " + str(e.filename) + ": cannot list folder: " + str(e)
+        for e in locked
+    ]
     incomplete: List[str] = []
     if matched > len(files):
         incomplete.append(
@@ -202,9 +220,14 @@ def scan_path(
     notes: List[str] = []
     partial = False
     for path in files:
-        found, file_errors, file_notes, file_partial = scan_file(
-            path, options, max_bytes=max_bytes
-        )
+        try:
+            found, file_errors, file_notes, file_partial = scan_file(
+                path, options, max_bytes=max_bytes
+            )
+        except Exception as exc:
+            # Whatever happens to one file, the others are still judged.
+            errors.append("read-error: " + path + ": cannot check file: " + _reason(exc))
+            continue
         all_findings.extend(found)
         errors.extend(file_errors)
         notes.extend(file_notes)
