@@ -42,6 +42,7 @@ Small, offline, zero-dependency (stdlib-only) hygiene utilities. Each folder has
 | [`agentmemcheck`](projects/2026-10-11_agentmemcheck/) | Static linter for agent memory-store files (JSON / JSONL memory records, long-term memory snapshots) - flags twelve shape defects enabling the memory-poisoning attack family named ASI06 in OWASP's 2026 Top 10 for Agentic Applications | Agent memory stores |
 | [`devcontainercheck`](projects/2026-10-18_devcontainercheck/) | Static linter for devcontainer.json files - flags twelve shape defects enabling supply-chain, lifecycle-command, and host-escape attacks against VS Code / GitHub Codespaces / Dev Containers CLI consumers | Dev-container config |
 | [`renovatelint`](projects/2026-10-26_renovatelint/) | Static linter for Renovate bot config files (renovate.json / .renovaterc.json / renovate key in package.json) - flags twelve shape defects enabling supply-chain, unguarded-automerge, and credential-leak attacks against Renovate-managed dependency updates | Dependency-bot config |
+| [`replacecheck`](projects/2026-12-23_replacecheck/) | Offline check whether an old name (function, module, dependency, config key, service) has really been replaced by a new one: separate evidence for each side, five possible answers, and a record that fails CI when a claim of done is not true | Code changes |
 | [`seedline`](projects/2026-06-29_seedline/) | One `seed_all(n)` that seeds Python / NumPy / PyTorch RNGs | Reproducibility (lib) |
 
 ## How it is made (and what that means)

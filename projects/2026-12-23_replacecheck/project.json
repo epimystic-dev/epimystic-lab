@@ -1,0 +1,13 @@
+{
+  "name": "replacecheck",
+  "slug": "2026-12-23_replacecheck",
+  "kind": "linter",
+  "one_liner": "Checks offline whether an old name (function, module, dependency, configuration key, service) has really been replaced by a new one: separate evidence for each side, five possible answers, and an optional record that fails a pipeline when a claim of done is not true.",
+  "problem": "A change called 'replace X with Y' is two jobs: the old one has to stop being used, and the new one has to be provided and used. Either half is easily left unfinished: one caller still imports the old function, the configuration file still sets the old key while the code reads the new one, the dependency list still names the old package. A text search shows every mention alike and says nothing about the new name. Benchmarks of coding agents describe the same fault: agents change the core files and stop before the remaining call sites, documents, configuration files and test fixtures (arXiv:2608.09802, section 5.2), and they remove much less obsolete code when nobody asks for it (arXiv:2611.30350). replacecheck reads a source tree, sorts every mention of both names by what it does where it stands, and gives one of five answers: replaced, both running, unchanged, gap, unproven. It understands a short list of file types; a name in any other file, a file that was not read, or an old name that left no trace never counts as success.",
+  "language": "python",
+  "test_cmd": "python -m unittest discover -s tests",
+  "build_cmd": "python -m pip install -e .",
+  "deps": [],
+  "license": "MIT",
+  "clean_room": "The distinctions behind the rules (two separate proofs, the outcomes of a transition, four kinds of remainder) were worked out from the works named in DERIVATION.md and restated in original words; the quotations there are the only passages taken over, and none is used in the code, the rules, the data or the README. No source code of a similar tool was read. Public references: Keep a Changelog 1.1.0, Semantic Versioning 2.0.0, the Python packaging specification on name normalization, RFC 8259."
+}

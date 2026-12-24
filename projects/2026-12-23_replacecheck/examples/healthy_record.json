@@ -1,0 +1,26 @@
+{
+  "format": "replacecheck/1",
+  "replacements": [
+    {
+      "old": "get_user",
+      "new": "fetch_user",
+      "claim": "replaced",
+      "why": "one lookup for the web app and the jobs"
+    },
+    {
+      "old": "oldhttp",
+      "new": "newhttp",
+      "claim": "both-running",
+      "package": true,
+      "until": "2027-03-31",
+      "why": "timeouts by default",
+      "allow": [
+        {
+          "path": "jobs/export.py",
+          "uses": 1,
+          "why": "the partner accepts the new client in March"
+        }
+      ]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ Tools in scope: `jsonlcheck`, `envcheck`, `jwtcheck`, `reqcheck`, `licensechain`
 `aicontribcheck`, `skillcheck`, `agentmdlint`, `oraclecheck`, `elevatescan`,
 `delegcheck`, `mcpservercheck`, `nbshape`, `sarifcheck`, `pjhookcheck`,
 `approvchainlint`, `mcptoolcheck`, `agentmemcheck`, `devcontainercheck`,
-`renovatelint`. `seedline` is a library (no CLI); `jsonldiff`
+`renovatelint`, `replacecheck`. `seedline` is a library (no CLI); `jsonldiff`
 and `jsonlsample` are data-transformation tools rather than linters and follow
 only the invocation and stdout/stderr rules below.
 
@@ -29,9 +29,9 @@ Every linter is invokable as `python -m <tool>`, with `argparse`-style flags. Th
 severity filter). `rc != 0` iff the tool has something the CI job should notice -
 findings, unreadable input, or an internal error. A CI script that only cares
 "did anything worth attention happen" can rely on `test $? -eq 0` uniformly across
-all twenty tools.
+all twenty-one tools.
 
-Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-04; row 11 run 2026-09-11; row 12 run 2026-09-16; rows 13-14 run 2026-09-19; row 15 run 2026-10-30; row 16 run 2026-10-31; row 17 run 2026-11-03; row 18 run 2026-11-04; row 19 run 2026-11-05; row 20 run 2026-11-07):
+Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-04; row 11 run 2026-09-11; row 12 run 2026-09-16; rows 13-14 run 2026-09-19; row 15 run 2026-10-30; row 16 run 2026-10-31; row 17 run 2026-11-03; row 18 run 2026-11-04; row 19 run 2026-11-05; row 20 run 2026-11-07; row 21 run 2026-12-24):
 
 | Tool           | Clean input command                                       | Findings command                                        | Clean rc | Findings rc |
 |----------------|-----------------------------------------------------------|---------------------------------------------------------|----------|-------------|
@@ -55,6 +55,7 @@ Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-0
 | agentmemcheck  | `python -m agentmemcheck examples/healthy_memstore.json`  | `python -m agentmemcheck examples/weak_memstore.json`   | 0        | 2           |
 | devcontainercheck | `python -m devcontainercheck examples/healthy_devcontainer.json` | `python -m devcontainercheck examples/weak_devcontainer.json` | 0  | 2           |
 | renovatelint   | `python -m renovatelint examples/healthy_renovate.json`   | `python -m renovatelint examples/weak_renovate.json`    | 0        | 2           |
+| replacecheck   | `python -m replacecheck get_user fetch_user examples/healthy_tree` | `python -m replacecheck get_user fetch_user examples/weak_tree` | 0 | 2 |
 
 *`aicontribcheck` and `skillcheck` return `1` on a "clean" run against most inputs
 because their exit codes encode a *verdict* (allowed / unknown / banned or
@@ -62,16 +63,16 @@ safe / unknown / unsafe) rather than a finding count - a caller wanting a strict
 `0` requires an explicit allowed/safe verdict from the tool. This is a deliberate
 verdict-based encoding, not a divergence to fix.
 
-The last thirteen rows also encode a verdict rollup (`healthy` / `needs-attention` /
+The last fourteen rows also encode a verdict rollup (`healthy` / `needs-attention` /
 `unhealthy`), but the rollup is derived from severity so their clean-input rc is
 `0`. See the Convention B entry below for the shared severity mapping.
 
 Each row's "Findings command" is additionally locked by `tests/test_shared_contract.py`
 inside the tool: help returns rc 0, the clean command returns rc 0 (with the
 `aicontribcheck` / `skillcheck` verdict caveat), and the findings command returns
-non-zero. All twenty tests further assert a tool-specific anchor beyond bare rc so
+non-zero. All twenty-one tests further assert a tool-specific anchor beyond bare rc so
 a false-pass from an unrelated non-zero rc (a missing `__main__.py`, an argparse
-rejection of an unknown flag) cannot pass by accident. Nineteen anchor a
+rejection of an unknown flag) cannot pass by accident. Twenty anchor a
 tool-specific rule code on stdout; `jsonlcheck` anchors the offending filename
 on stderr (its stdout is empty on the findings run so the stderr diagnostic is
 the shape available to lock):
@@ -97,6 +98,7 @@ the shape available to lock):
 | agentmemcheck  | `AMC-001` on stdout                                      |
 | devcontainercheck | `DC-001` on stdout                                    |
 | renovatelint   | `RNV-001` on stdout                                      |
+| replacecheck   | `RPL-001` on stdout                                      |
 | jsonlcheck     | `bad.jsonl` on stderr (filename anchor, not a rule code) |
 
 Read the anchor column as a "the tool actually ran" witness paired with the
@@ -113,7 +115,7 @@ Tools split between two conventions when a finding is present:
   OR unrecoverable IO. Followed by `jwtcheck`, `reqcheck`, `licensechain`,
   `agentmdlint`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`,
   `nbshape`, `sarifcheck`, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`,
-  `agentmemcheck`, `devcontainercheck`, `renovatelint`. The last thirteen roll findings into an explicit verdict
+  `agentmemcheck`, `devcontainercheck`, `renovatelint`, `replacecheck`. The last fourteen roll findings into an explicit verdict
   (`healthy` / `needs-attention` / `unhealthy`) whose rc mapping is `0 / 1 / 2` -
   a verdict wrapper over the same severity tiers, not a separate convention.
 - **Convention C - verdict-based.** `rc` reflects a policy verdict rather than
@@ -129,14 +131,14 @@ release rather than as silent drift.
 
 ### `--strict`
 
-Seventeen of the twenty linters expose `--strict`, though the semantic differs
+Eighteen of the twenty-one linters expose `--strict`, though the semantic differs
 across three families. `jwtcheck` exposes an equivalent knob via
 `--severity error`. `jsonlcheck` and `envcheck` do not expose `--strict`; a
 finding is a finding under their severity-blind exit code (Convention A).
 
 Evidence (rows 1-8 run 2026-09-12; row 9 run 2026-09-16; rows 10-11 run 2026-09-19;
 row 12 run 2026-10-30; row 13 run 2026-10-31; row 14 run 2026-11-03; row 15 run 2026-11-04;
-row 16 run 2026-11-05; row 17 run 2026-11-07;
+row 16 run 2026-11-05; row 17 run 2026-11-07; row 18 run 2026-12-24;
 `--strict` behaviour quoted verbatim from each tool's `python -m <tool> --help`
 output):
 
@@ -159,17 +161,19 @@ output):
 | agentmemcheck  | verdict-rollup      | surface INFO rules and treat INFO-only outcomes as needs-attention |
 | devcontainercheck | verdict-rollup   | surface INFO rules and treat INFO-only outcomes as needs-attention |
 | renovatelint   | verdict-rollup      | surface INFO rules and treat INFO-only outcomes as needs-attention |
+| replacecheck   | verdict-rollup      | INFO findings need attention too                           |
 
 The severity-tiered pair (`reqcheck`, `licensechain`) escalate warnings; the
 verdict-based pair (`aicontribcheck`, `skillcheck`) escalate an `unknown`
-verdict; the thirteen verdict-rollup tools (`agentmdlint`, `oraclecheck`,
+verdict; the fourteen verdict-rollup tools (`agentmdlint`, `oraclecheck`,
 `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`, `sarifcheck`,
 `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
-`devcontainercheck`, `renovatelint`) escalate INFO findings and the no-input case.
+`devcontainercheck`, `renovatelint`, `replacecheck`) escalate INFO findings and the no-input case
+(`replacecheck` ends with rc 2 on no input even without `--strict`).
 `pjhookcheck` and `approvchainlint` sit at the stricter end of that family:
 under `--strict`, INFO escalates to `unhealthy` (rc 2) rather than the
 `needs-attention` (rc 1) that `elevatescan`, `delegcheck`, `mcpservercheck`,
-`mcptoolcheck`, `agentmemcheck`, `devcontainercheck`, and `renovatelint` adopt.
+`mcptoolcheck`, `agentmemcheck`, `devcontainercheck`, `renovatelint`, and `replacecheck` adopt.
 Callers relying on `--strict` should read the per-tool `--help` to know which of
 the three the flag maps to.
 
@@ -190,7 +194,8 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 `nbshape` (2026-09-18), `sarifcheck` (2026-09-18), `pjhookcheck`
 (2026-09-20), `approvchainlint` (2026-09-27), `mcptoolcheck`
 (2026-10-04), `agentmemcheck` (2026-10-11), `devcontainercheck`
-(2026-10-18), and `renovatelint` (2026-10-26). Shape convergence remains the next open target.
+(2026-10-18), `renovatelint` (2026-10-26), and `replacecheck`
+(2026-12-23). Shape convergence remains the next open target.
 
 | Tool           | Flag                | Top-level JSON shape                                          |
 |----------------|---------------------|---------------------------------------------------------------|
@@ -214,6 +219,7 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 | agentmemcheck  | `--json`            | JSON object: full report (`verdict`, `files_scanned`, `entries_scanned`, `findings`, `error`) |
 | devcontainercheck | `--json`         | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `findings`, `error`) |
 | renovatelint   | `--json`            | JSON object: full report (`tool`, `version`, `source`, `verdict`, `files_scanned`, `findings`, `error`, `summary`) |
+| replacecheck   | `--json`            | JSON object: full report (`tool`, `version`, `source`, `verdict`, `findings`, `summary`, `errors`; `files_scanned` is inside `summary`) |
 
 Consumers should pin the tool version and pin the shape they parse. The next
 convergence pass is expected to standardise on `--json` (boolean) and a wrapping
@@ -242,7 +248,9 @@ publication) and remain compliant on that axis. `renovatelint`
 wrapping shape `{tool, version, source, findings, summary}` from its
 first publication, alongside the verdict-rollup trio (`verdict`,
 `files_scanned`, `error`), making it the first tool to arrive fully
-compliant with the convergence target without a version bump. The
+compliant with the convergence target without a version bump.
+`replacecheck` (2026-12-23) does the same, with `verdict` and `errors`
+as its additional keys. The
 remaining severity-based linters (`envcheck`
 NDJSON, `jwtcheck` JSON array, `reqcheck` JSON array, `skillcheck`,
 `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`,
@@ -303,21 +311,24 @@ record that drove the campaign.
 
 ## `--version`
 
-Present on all twenty linters (`jsonlcheck`, `envcheck`, `jwtcheck`, `reqcheck`,
+Present on all twenty-one linters (`jsonlcheck`, `envcheck`, `jwtcheck`, `reqcheck`,
 `licensechain`, `aicontribcheck`, `skillcheck`, `agentmdlint`, `oraclecheck`,
 `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`, `sarifcheck`,
 `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
-`devcontainercheck`, `renovatelint`) and prints
+`devcontainercheck`, `renovatelint`, `replacecheck`) and prints
 `<tool> <version>` then exits `0`. The `envcheck` and `reqcheck` additions landed
 2026-08-12 and closed the earlier parity gap; `agentmdlint`, `oraclecheck`,
 `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`, `sarifcheck`,
 `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
-`devcontainercheck`, and `renovatelint` shipped `--version` from their first published release.
+`devcontainercheck`, `renovatelint`, and `replacecheck` shipped `--version` from their first published release.
 
 ## Input encoding
 
 Every linter assumes UTF-8 input and reports invalid UTF-8 as a structured error
 rather than crashing. Where a tool accepts stdin, `-` is the sentinel path.
+`replacecheck` reads whole trees and goes further: it also reads UTF-16 and UTF-32
+with a byte-order mark, and in a text file that is not valid UTF-8 it searches the
+bytes and counts every hit against the claim. Its record has to be valid text.
 
 ## What CI consumers can rely on today
 
@@ -348,9 +359,10 @@ On the maintenance backlog:
   on first publication 2026-09-20, `approvchainlint` on first publication
   2026-09-27, `mcptoolcheck` on first publication 2026-10-04,
   `agentmemcheck` on first publication 2026-10-11,
-  `devcontainercheck` on first publication 2026-10-18, and
-  `renovatelint` on first publication 2026-10-26: all
-  twenty linters carry `tests/test_shared_contract.py` locking the
+  `devcontainercheck` on first publication 2026-10-18,
+  `renovatelint` on first publication 2026-10-26, and
+  `replacecheck` on first publication 2026-12-23: all
+  twenty-one linters carry `tests/test_shared_contract.py` locking the
   three invariants (jsonlcheck / envcheck / jwtcheck / reqcheck /
   licensechain / aicontribcheck / skillcheck across
   2026-08-19..2026-08-27; `agentmdlint` 2026-08-29; `oraclecheck`
@@ -358,4 +370,5 @@ On the maintenance backlog:
   `mcpservercheck` 2026-09-15; `nbshape` 2026-09-18; `sarifcheck`
   2026-09-18; `pjhookcheck` 2026-09-20; `approvchainlint` 2026-09-27;
   `mcptoolcheck` 2026-10-04; `agentmemcheck` 2026-10-11;
-  `devcontainercheck` 2026-10-18; `renovatelint` 2026-10-26).
+  `devcontainercheck` 2026-10-18; `renovatelint` 2026-10-26;
+  `replacecheck` 2026-12-23).

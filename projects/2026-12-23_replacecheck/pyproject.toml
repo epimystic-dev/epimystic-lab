@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "replacecheck"
+version = "0.1.0"
+description = "Checks offline whether an old name has really been replaced by a new one, with separate evidence for each side."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [
+  { name = "Epimystic" },
+]
+keywords = ["lint", "refactoring", "migration", "deprecation", "rename", "ci"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.scripts]
+replacecheck = "replacecheck.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["replacecheck*"]
