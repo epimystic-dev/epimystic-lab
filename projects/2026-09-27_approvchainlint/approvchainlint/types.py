@@ -58,6 +58,9 @@ class ScanResult:
     # What the run left out, for example files beyond max_files. Not an
     # error, but the verdict cannot be healthy.
     incomplete: Tuple[str, ...] = field(default_factory=tuple)
+    # How many files were read but hold nothing that the rules judge. If no
+    # other file was read, the verdict is unknown.
+    files_unrecognised: int = 0
 
 
 @dataclass

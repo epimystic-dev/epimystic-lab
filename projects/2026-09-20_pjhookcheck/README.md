@@ -62,8 +62,8 @@ standard input, which the report calls `<stdin>`; a file with that name is
 | Flag | Effect |
 |---|---|
 | `--json` | Emit the structured report on stdout instead of text |
-| `--strict` | Escalate INFO findings to unhealthy; no files scanned becomes rc 2 |
-| `--include-info` | Show INFO findings (hidden by default) |
+| `--strict` | Show INFO findings and escalate them to unhealthy; an unknown verdict becomes rc 2 |
+| `--include-info` | Show INFO findings (hidden without this or `--strict`) |
 | `--disable CODE` | Turn off one rule; repeatable |
 | `--list-rules` | Print the rule registry and exit 0 |
 | `--glob PAT` | Extra glob pattern when walking directories; repeatable |
@@ -78,8 +78,14 @@ standard input, which the report calls `<stdin>`; a file with that name is
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
 | 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a folder that cannot be listed, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule or file whose check crashed |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a `package.json` whose JSON is not an object, a folder that cannot be listed, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule or file whose check crashed |
 | 2 | A usage error, or an internal error: the run did not finish, and stderr says so in one line |
+
+A `package.json` without scripts or dependencies is normal, so it is `healthy`. JSON
+that is not an object cannot be a `package.json`: it is an error if the file has that
+name (in upper or lower case), was named on the command line, or came from standard
+input. Another file that only `--glob` matched is then left out and not counted. A
+folder without a `package.json` is `unknown`, and stderr says why.
 
 Findings go to **stdout**; all labels, summaries, and diagnostics go to
 **stderr**, so `python -m pjhookcheck --json p.json | jq` is safe.
@@ -103,7 +109,7 @@ report cannot crash a legacy console and cannot conceal the character.
 | PJH-009 | MEDIUM | Dependency version specifier has no security floor (`latest`, `*`, `x`, `1.x`, `>=0.0.0`, and equivalents) |
 | PJH-010 | MEDIUM | `bundleDependencies` / `bundledDependencies` present - transitive dependencies bundled here are hidden from the lockfile and audit tools |
 | PJH-011 | MEDIUM | Lifecycle hook body is heavily obfuscated (dense hex or unicode escapes, single line over 400 characters, or a 200+ character base64-shape run) |
-| PJH-012 | INFO   | `packageManager` field absent - corepack cannot pin the CLI, so install-time behaviour depends on which CLI is on PATH (hidden by default; visible with `--include-info`) |
+| PJH-012 | INFO   | `packageManager` field absent - corepack cannot pin the CLI, so install-time behaviour depends on which CLI is on PATH (hidden by default; visible with `--include-info` or `--strict`) |
 
 Split: **6 HIGH, 5 MEDIUM, 1 INFO**.
 
@@ -164,6 +170,17 @@ Empirical Study of Supply-Chain Defects in AI Coding-Agent
 Configurations"). No reference implementation of an install-hook linter
 was read, vendored, or mirrored. The tool is not affiliated with or
 endorsed by any package manager, registry, or research group.
+
+## Changes in 0.3.1
+
+- `--strict` shows the INFO finding PJH-012, which decides the verdict there. Before,
+  the run failed without naming it.
+- A `package.json` whose JSON is not an object is an error (exit 2). Before, it was
+  called healthy.
+- If no file was found, the text report says so in one line.
+- `--glob` adds a pattern, as documented. Before, it replaced the default: a folder
+  was then checked without its `package.json`, and a named file that did not match
+  the pattern was left out without a word. Either could end as `healthy`.
 
 ## Changes in 0.3.0
 

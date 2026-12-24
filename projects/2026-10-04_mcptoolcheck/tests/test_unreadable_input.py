@@ -24,6 +24,8 @@ NAME = "tools.json"
 # One finding of rule MTC-006. The word in the note takes the byte under test.
 WEAK = '{"tools": [{"name": "x", "description": "Reads one caf\u00e9 file."}]}'
 TOO_DEEP = "nesting deeper than 256 levels"
+# A file of this kind in which there is nothing to find.
+EMPTY = '{"tools": []}'
 
 
 def run(*args):
@@ -68,8 +70,9 @@ class TreeTestCase(unittest.TestCase):
 
 class NestingTests(TreeTestCase):
     def test_256_levels_are_read(self):
-        for text in (arrays(256), objects(256)):
-            with self.subTest(text=text[:6]):
+        for value in (arrays(255), objects(255)):
+            text = '{"tools": [], "a": ' + value + "}"
+            with self.subTest(value=value[:6]):
                 rc, doc = run_json(self.write(NAME, text))
                 self.assertEqual((rc, doc["verdict"]), (0, "healthy"))
 
@@ -80,8 +83,8 @@ class NestingTests(TreeTestCase):
                                TOO_DEEP + " at line 2 column 1281")
 
     def test_brackets_that_are_text_do_not_count(self):
-        for text in ('{"a": "' + "[" * 300 + '"}',
-                     '{"a": "\\"' + "{" * 300 + '"}'):
+        for text in ('{"tools": [], "a": "' + "[" * 300 + '"}',
+                     '{"tools": [], "a": "\\"' + "{" * 300 + '"}'):
             with self.subTest(text=text[:12]):
                 self.assertEqual(run(self.write(NAME, text))[0], 0)
 
@@ -160,8 +163,8 @@ class LockedFolderTests(TreeTestCase):
         self.assertIn("Permission denied", message)
 
     def test_a_folder_below_the_named_one(self):
-        self.write("a/" + NAME, "{}")
-        self.write("locked/" + NAME, "{}")
+        self.write("a/" + NAME, EMPTY)
+        self.write("locked/" + NAME, EMPTY)
         locked = os.path.join(self.dir, "locked")
         self.assertEqual(run_json(self.dir)[0], 0)
         rc, doc = self.run_locked(locked, self.dir)

@@ -42,12 +42,37 @@ started for the first time.
 Verdict rollup is deterministic:
 
 - An error (see below) -> **unhealthy** (exit 2).
-- No files scanned, or none of them could be parsed -> **unknown** (exit 1 default, exit 2 with `--strict`).
 - Any HIGH -> **unhealthy** (exit 2).
 - Any MEDIUM, no HIGH -> **needs-attention** (exit 1).
+- No file scanned, none that could be parsed, or none that holds a server block
+  (see below) -> **unknown** (exit 1 default, exit 2 with `--strict`).
 - Files left out at `--max-files`, no HIGH or MEDIUM -> **unknown**.
 - Only INFO -> **healthy** (exit 0) default, **needs-attention** (exit 1) with `--strict`.
 - No findings, files scanned -> **healthy** (exit 0).
+
+## Files without a server block
+
+The rules judge the servers in one of the shapes named at the top. A server block
+is one of these shapes with at least one server that is a JSON object. A file whose
+blocks are all empty, such as `{"mcpServers": {}}`, counts too: nothing can be wrong
+in it. If no file that was read holds a server block, no rule had anything to
+judge, and the verdict is **unknown**. This happens with a mistyped key such as
+`mcp_servers`, and in a folder that has only other JSON files. The report says so:
+
+```
+$ mcpservercheck typo.json
+verdict: unknown
+files_scanned=1 findings_total=0 high=0 medium=0 info=0 files_unparsed=0
+findings_visible=0 findings_hidden=0
+  UNKNOWN nothing was checked: no file that could be read holds a server block that the rules judge
+```
+
+One file with a server block is enough for a verdict. The files that were read but
+hold none are only counted, in `files_unrecognised` in the JSON report.
+
+A file named on the command line whose JSON is not an object is an **error**, and
+so is a `.jsonl` file with a line that is not an object. In a folder scan neither is
+an error: such JSON is passed over, because it may belong to anything.
 
 ## Files that cannot be read
 
@@ -80,7 +105,7 @@ pip install -e .
 ```
 mcpservercheck .                  # scan cwd, text output
 mcpservercheck --json .           # deterministic JSON
-mcpservercheck --strict .         # INFO promoted, unparsed files are errors, no-files exits 2
+mcpservercheck --strict .         # INFO shown and promoted, unparsed files are errors, unknown exits 2
 mcpservercheck --include-info .   # show INFO findings inline
 mcpservercheck --disable MSC-002 --disable MSC-010 .   # per-repo overrides
 mcpservercheck --glob "*.mcp.json" .   # add extra globs
@@ -204,6 +229,19 @@ subject client, or per-paper measurement code was consulted.
 **Not affiliated with or endorsed by** the papers' authors, the CVE
 reporters, the standards / research bodies cited, any MCP client, any MCP
 server, or any AI / dev-tool vendor.
+
+## Changes in 0.5.1
+
+- If no file that was read holds a server block, the verdict is `unknown` (exit 1;
+  exit 2 with `--strict`), and the report says why. Before, it was `healthy`, for
+  example after a mistyped key. A CI job that scans a folder without a server
+  configuration on purpose has to allow exit 1.
+- A named file whose JSON is not an object, or a named `.jsonl` file with such a
+  line, is an error (exit 2). Before, it was called healthy.
+- `--strict` shows the INFO findings, which decide the verdict there. Before, they
+  were only counted.
+- The JSON report has a new key `files_unrecognised`: how many files were read but
+  hold no server block.
 
 ## Changes in 0.5.0
 

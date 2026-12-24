@@ -55,9 +55,22 @@ def discover_paths(
     return out
 
 
-def scan_text(content: str, path: str, options: Options) -> ScanResult:
-    """Scan one renovate config string. ``path`` is the display label."""
+def scan_text(
+    content: str, path: str, options: Options, named: bool = True
+) -> ScanResult:
+    """Scan one renovate config string. ``path`` is the display label.
+
+    JSON that is not an object is an error, except in a package.json that a
+    folder scan found and nobody ``named``: like one without a renovate key,
+    it is not a scan target.
+    """
     doc, err = load_text(content, path)
+    hint = "file could not be read as JSON / JSONC"
+    if err is None and not isinstance(doc, dict):
+        if not named and os.path.basename(path).lower() == "package.json":
+            return ScanResult(files_scanned=0, verdict=Verdict.UNKNOWN)
+        err = "the JSON is not an object"
+        hint = "this cannot be a Renovate configuration"
     if err is not None:
         # A package.json without a renovate key is not a renovatelint
         # scan target. We treat it as a non-scannable sibling and
@@ -72,7 +85,7 @@ def scan_text(content: str, path: str, options: Options) -> ScanResult:
                 message=err,
                 pointer="<root>",
                 path=path,
-                hint="file could not be read as JSON / JSONC",
+                hint=hint,
             )],
             files_scanned=1,
             verdict=Verdict.UNHEALTHY,
@@ -110,11 +123,11 @@ def _not_checked(path: str, problem: str, reason: str) -> ScanResult:
     )
 
 
-def scan_file(path: str, options: Options) -> ScanResult:
+def scan_file(path: str, options: Options, named: bool = True) -> ScanResult:
     try:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
-        return scan_text(content, path, options)
+        return scan_text(content, path, options, named)
     except (OSError, UnicodeDecodeError) as e:
         # A binary or non-UTF-8 file is unreadable input, reported as a finding like any other
         # unreadable file rather than as a traceback.
@@ -148,7 +161,7 @@ def scan_paths(paths: Iterable[str], options: Options) -> ScanResult:
             continue
         targets = discover_paths(p, locked)
         for t in targets:
-            r = scan_file(t, options)
+            r = scan_file(t, options, named=os.path.isfile(p))
             merged.findings.extend(r.findings)
             merged.files_scanned += r.files_scanned
     merged.verdict = compute_verdict(

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devcontainercheck"
-version = "0.3.0"
+version = "0.3.1"
 description = "Static linter for devcontainer.json files - flags twelve shape defects enabling supply-chain, lifecycle-command, and host-escape attacks against VS Code / GitHub Codespaces / Dev Containers CLI consumers."
 readme = "README.md"
 license = "MIT"

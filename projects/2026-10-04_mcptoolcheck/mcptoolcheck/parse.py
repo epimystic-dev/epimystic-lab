@@ -118,6 +118,15 @@ def extract_tools(doc: Any) -> List[Tuple[str, dict]]:
     return out
 
 
+def holds_tools(doc: Any, tools: List[Tuple[str, dict]]) -> bool:
+    """True if ``doc`` holds a tool descriptor, or a tool list that is
+    empty. ``tools`` is the output of ``extract_tools(doc)``.
+    """
+    if tools or doc == []:
+        return True
+    return isinstance(doc, dict) and doc.get("tools") == []
+
+
 def tool_name(tool: dict, fallback: str) -> str:
     """Return a safe display name for a tool descriptor."""
     n = tool.get("name")
@@ -163,6 +172,7 @@ def tool_annotations(tool: dict) -> dict:
 __all__ = [
     "load_json",
     "extract_tools",
+    "holds_tools",
     "tool_name",
     "tool_description",
     "tool_input_schema",

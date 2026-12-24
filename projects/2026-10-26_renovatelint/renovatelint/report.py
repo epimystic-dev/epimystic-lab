@@ -6,7 +6,7 @@ import json
 from typing import TextIO
 
 from . import __version__
-from .types import ScanResult, Severity
+from .types import ScanResult, Severity, Verdict
 
 
 _SEVERITY_ORDER = (Severity.HIGH, Severity.MEDIUM, Severity.INFO)
@@ -32,6 +32,8 @@ def _visible(text: str) -> str:
 
 
 def write_text(result: ScanResult, stream: TextIO) -> None:
+    if result.verdict is Verdict.UNKNOWN:
+        stream.write("renovatelint: nothing was checked: no Renovate configuration was found\n")
     if not result.findings:
         stream.write(
             "renovatelint: " + result.verdict.value

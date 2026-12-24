@@ -7,7 +7,7 @@ from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
 from ._walk import walk
 from .parse import load_json, read_text_checked
-from .rules import run_all
+from .rules import has_approval_shape, run_all
 from .types import Finding, Options, ScanResult
 
 
@@ -68,26 +68,40 @@ def discover(paths: Iterable[str], max_files: int,
 
 def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
     """Scan one file. Returns (findings, errors)."""
+    findings, errors, _recognised = _scan(path, options, True)
+    return findings, errors
+
+
+def _scan(path: str, options: Options,
+          named: bool) -> Tuple[List[Finding], List[str], bool]:
+    """Scan one file. Returns (findings, errors, recognised).
+
+    recognised is True if the file holds something that the rules judge.
+    JSON that is not an object is an error if the file was named, because
+    it cannot be a file of this kind; a folder may hold any JSON.
+    """
     findings: List[Finding] = []
     errors: List[str] = []
     try:
         if os.path.getsize(path) > options.max_bytes:
             return findings, [
                 f"{path}: larger than --max-bytes {options.max_bytes}; not scanned"
-            ]
+            ], False
         text, bad_byte = read_text_checked(path, options.max_bytes)
     except OSError as exc:
-        return findings, [f"{path}: cannot read: {exc}"]
+        return findings, [f"{path}: cannot read: {exc}"], False
 
     if bad_byte is not None:
         errors.append(f"{path}: not valid UTF-8 (byte {bad_byte})")
     doc, err = load_json(text)
     if err is not None:
         errors.append(f"{path}: {err}")
-        return findings, errors
+        return findings, errors, False
+    if named and not isinstance(doc, dict):
+        errors.append(f"{path}: the JSON is not an object")
 
     findings, rule_errors = run_all(doc, text, path, options)
-    return findings, errors + rule_errors
+    return findings, errors + rule_errors, has_approval_shape(doc)
 
 
 def _reason(exc: BaseException) -> str:
@@ -113,18 +127,24 @@ def scan_paths(paths: Sequence[str], options: Options) -> ScanResult:
             f"inventory truncated: scanned {len(files)} of {matched} "
             "candidate files; raise --max-files"
         )
+    unrecognised = 0
+    named = {os.path.abspath(p) for p in paths if os.path.isfile(p)}
     for f in files:
         try:
-            fs, errs = scan_file(f, options)
+            fs, errs, recognised = _scan(f, options, os.path.abspath(f) in named)
         except Exception as exc:
             # Whatever happens to one file, the others are still checked.
             fs, errs = [], [f"{f}: cannot check file: {_reason(exc)}"]
+            recognised = False
         all_findings.extend(fs)
         all_errors.extend(errs)
+        if not recognised and not errs:
+            unrecognised += 1
     all_findings.sort(key=Finding.sort_key)
     return ScanResult(
         files_scanned=len(files),
         findings=tuple(all_findings),
         errors=tuple(all_errors),
         incomplete=tuple(incomplete),
+        files_unrecognised=unrecognised,
     )

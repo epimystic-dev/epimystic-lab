@@ -6,7 +6,7 @@ import json
 from typing import TextIO
 
 from . import __version__
-from .types import ScanResult, Severity
+from .types import ScanResult, Severity, Verdict
 
 
 _SEVERITY_ORDER = (Severity.HIGH, Severity.MEDIUM, Severity.INFO)
@@ -36,6 +36,8 @@ def write_text(result: ScanResult, stream: TextIO) -> None:
     (header + hint) so grep-based CI pipelines can anchor on the
     rule-id line.
     """
+    if result.verdict is Verdict.UNKNOWN:
+        stream.write("devcontainercheck: nothing was checked: no devcontainer.json was found\n")
     if not result.findings:
         stream.write(
             "devcontainercheck: " + result.verdict.value

@@ -22,6 +22,8 @@ DEFAULT_GLOBS: Tuple[str, ...] = (
 STDIN_PATH = "-"
 STDIN_NAME = "<stdin>"
 
+_NOT_AN_OBJECT = "the JSON is not an object"
+
 
 def _matches_any(name: str, patterns: Sequence[str]) -> bool:
     for pat in patterns:
@@ -40,16 +42,15 @@ def discover_counted(paths: Iterable[str], globs: Sequence[str], max_files: int,
                      ) -> Tuple[List[str], int]:
     """Expand a list of paths into a sorted, deduplicated list of files.
 
-    A path that is a file is kept verbatim if it matches any glob (or if
-    globs is empty). A path that is a directory is walked; each file
-    inside is checked against globs. The path "-" is standard input and is
-    always kept. The result is bounded by max_files; the second value is
-    the number of files that matched. onerror is called for each folder
-    that cannot be listed.
+    A path that is a file is always kept. A path that is a directory is
+    walked; each file inside is checked against DEFAULT_GLOBS and globs.
+    The path "-" is standard input and is always kept. The result is
+    bounded by max_files; the second value is the number of files that
+    matched. onerror is called for each folder that cannot be listed.
     """
     out: List[str] = []
     seen = set()
-    active_globs = tuple(globs) if globs else DEFAULT_GLOBS
+    active_globs = DEFAULT_GLOBS + tuple(globs)
     for p in paths:
         if p == STDIN_PATH:
             if p not in seen:
@@ -59,11 +60,10 @@ def discover_counted(paths: Iterable[str], globs: Sequence[str], max_files: int,
         if not os.path.exists(p):
             continue
         if os.path.isfile(p):
-            if not globs or _matches_any(p, active_globs):
-                ap = os.path.abspath(p)
-                if ap not in seen:
-                    seen.add(ap)
-                    out.append(p)
+            ap = os.path.abspath(p)
+            if ap not in seen:
+                seen.add(ap)
+                out.append(p)
             continue
         if os.path.isdir(p):
             for root, _dirs, files in walk(p, onerror):
@@ -92,6 +92,8 @@ def scan_text(text: str, path: str, options: Options) -> Tuple[List[Finding], Li
     doc, err = load_json(text)
     if err is not None:
         return [], [f"{path}: {err}"]
+    if not isinstance(doc, dict):
+        return [], [f"{path}: {_NOT_AN_OBJECT}"]
     return run_all(doc, text, path, options)
 
 
@@ -157,6 +159,8 @@ def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> 
             f"inventory truncated: scanned {len(files)} of {matched} "
             "candidate files; raise --max-files"
         )
+    skipped = 0
+    named = {os.path.abspath(p) for p in paths if os.path.isfile(p)}
     for f in files:
         try:
             fs, errs = scan_file(f, options)
@@ -164,11 +168,17 @@ def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> 
             # Whatever happens to one file, the others are still checked.
             name = STDIN_NAME if f == STDIN_PATH else f
             fs, errs = [], [f"{name}: cannot check file: {_reason(exc)}"]
+        if (errs == [f"{f}: {_NOT_AN_OBJECT}"]
+                and os.path.basename(f).lower() != "package.json"
+                and os.path.abspath(f) not in named):
+            # Only --glob brought it in: other data, not a package.json.
+            skipped += 1
+            continue
         all_findings.extend(fs)
         all_errors.extend(errs)
     all_findings.sort(key=Finding.sort_key)
     return ScanResult(
-        files_scanned=len(files),
+        files_scanned=len(files) - skipped,
         findings=tuple(all_findings),
         errors=tuple(all_errors),
         incomplete=tuple(incomplete),

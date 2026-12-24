@@ -12,10 +12,16 @@ from typing import Any, Dict, List, TextIO
 
 from . import __version__
 from .types import Finding, Options, ScanResult, Severity, Verdict
+from .verdict import nothing_checked
 
 
 def _sev_str(sev: Severity) -> str:
     return sev.value
+
+
+def _show_info(options: Options) -> bool:
+    """INFO findings decide the verdict under --strict, so they are shown."""
+    return options.include_info or options.strict
 
 
 def _visible(text: str) -> str:
@@ -48,7 +54,7 @@ def render_text(result: ScanResult, verdict: Verdict, options: Options,
                 out: TextIO, err: TextIO) -> None:
     displayed: List[Finding] = [
         f for f in result.findings
-        if not (f.severity is Severity.INFO and not options.include_info)
+        if not (f.severity is Severity.INFO and not _show_info(options))
     ]
     # Each line is one record; a newline inside a path, name, or snippet is
     # rendered as <U+000A> rather than starting a forged line of its own.
@@ -65,7 +71,7 @@ def render_text(result: ScanResult, verdict: Verdict, options: Options,
     medium = sum(1 for f in result.findings if f.severity is Severity.MEDIUM)
     info_visible = sum(
         1 for f in result.findings
-        if f.severity is Severity.INFO and options.include_info
+        if f.severity is Severity.INFO and _show_info(options)
     )
     err.write(
         f"approvchainlint: files={result.files_scanned} "
@@ -76,6 +82,8 @@ def render_text(result: ScanResult, verdict: Verdict, options: Options,
         err.write(_visible(f"approvchainlint: error: {e}") + "\n")
     for note in result.incomplete:
         err.write(_visible(f"approvchainlint: incomplete: {note}") + "\n")
+    if not result.errors and nothing_checked(result):
+        err.write(f"approvchainlint: nothing was checked: {nothing_checked(result)}\n")
     err.write(f"approvchainlint: verdict={verdict.value}\n")
 
 
@@ -101,10 +109,11 @@ def render_json(result: ScanResult, verdict: Verdict, options: Options,
                 "snippet": f.snippet,
             }
             for f in result.findings
-            if not (f.severity is Severity.INFO and not options.include_info)
+            if not (f.severity is Severity.INFO and not _show_info(options))
         ],
         "errors": list(result.errors),
         "incomplete": list(result.incomplete),
+        "files_unrecognised": result.files_unrecognised,
         "summary": {
             "high": high,
             "medium": medium,

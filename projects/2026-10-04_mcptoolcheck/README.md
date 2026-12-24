@@ -54,7 +54,7 @@ server is even started for the first time.
 
 | ID | Severity | What it flags |
 |---|---|---|
-| MTC-000 | HIGH   | The path does not exist, or the file could not be read or parsed. No rule has checked it, so this id cannot be disabled. |
+| MTC-000 | HIGH   | The path does not exist, the file could not be read or parsed, or the JSON of a named file is neither an object nor a list. No rule has checked it, so this id cannot be disabled. |
 | MTC-001 | HIGH   | Tool description contains Unicode TAG block characters (U+E0000 to U+E007F). Plane 14 Tags render as nothing in approval dialogs but reach the model's tokenizer. The tags in the flags of England, Scotland and Wales are not flagged. |
 | MTC-002 | HIGH   | Tool description contains bidi override characters (U+202A to U+202E, U+2066 to U+2069). Can reorder visible text away from wire order. |
 | MTC-003 | HIGH   | Tool description contains zero-width characters (U+200B, U+200C, U+200D, U+2060) or a mid-string BOM (U+FEFF not at offset 0). Concealment surface. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is. |
@@ -78,8 +78,10 @@ Verdict rollup is deterministic (Convention B from the lab's
   that cannot be read, or a file that cannot be parsed or checked.
 - Any MEDIUM, no HIGH -> **needs-attention** (exit 1).
 - Only INFO -> **healthy** (exit 0) default, **needs-attention** (exit 1) with `--strict`.
-- No findings, files scanned -> **healthy** (exit 0).
-- No files scanned -> **unknown** (exit 1 default, exit 2 with `--strict`).
+- No findings, and a file that holds a tool descriptor or an empty tool list ->
+  **healthy** (exit 0).
+- No file scanned, or none that holds a tool descriptor (see "File shapes
+  accepted") -> **unknown** (exit 1 default, exit 2 with `--strict`).
 
 An internal error exits with 2 and one line on stderr, as does a usage error.
 
@@ -154,6 +156,29 @@ The file has to be UTF-8, with or without a byte-order mark, and nested no deepe
 than 256 levels. Anything else is a HIGH finding `MTC-000`, like any file that cannot
 be read or parsed.
 
+In shapes 1, 2 and 4 an object is taken for a tool if it has a `description` and
+also a `name`, an `inputSchema` / `input_schema` or `annotations`. In shape 3 one of
+`description`, `inputSchema` / `input_schema` and `annotations` is enough. Other
+entries are skipped and not counted in `tools`.
+
+If no file that was read holds a tool, no rule had anything to judge, and the
+verdict is **unknown**. This happens with a mistyped key such as `tool`, with a list
+of tools that have no `description`, and in a folder that has only other JSON files.
+The report says so:
+
+```
+$ mcptoolcheck typo.json
+mcptoolcheck: nothing was checked: no file that was read holds a tool descriptor that the rules judge
+mcptoolcheck: unknown; files=1 tools=0 findings=0
+```
+
+An empty list, `{"tools": []}` or `[]`, stays **healthy**: nothing can be wrong in it.
+One file with a tool or an empty list is enough for a verdict; the other files are
+only counted, in `files_unrecognised` in the JSON report.
+
+A file named on the command line whose JSON is neither an object nor a list is
+`MTC-000`. In a folder scan it counts as a file without a tool.
+
 ## Honest scope
 
 - The linter is **shape-only**. It cannot verify that the bytes a
@@ -183,6 +208,17 @@ Model Context Protocol JSON-RPC specification for the `tools/list`
 response shape. No reference implementation of either artifact was
 read, vendored, or mirrored. Not affiliated with or endorsed by the
 authors of the paper or of the field report.
+
+## Changes in 0.4.1
+
+- If no file that was read holds a tool, the verdict is `unknown` (exit 1; exit 2
+  with `--strict`), and the report says why. Before, it was `healthy`, for example
+  after a mistyped key. A CI job that scans a folder without a tool descriptor on
+  purpose has to allow exit 1.
+- A named file whose JSON is neither an object nor a list is a HIGH finding
+  `MTC-000` (exit 2). Before, it was called healthy.
+- The JSON report has a new key `files_unrecognised`: how many files were read but
+  hold no tool.
 
 ## Changes in 0.4.0
 

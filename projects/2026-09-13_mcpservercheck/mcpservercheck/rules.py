@@ -70,6 +70,19 @@ def _iter_servers(obj) -> Iterable[Tuple[str, dict]]:
             yield str(name), cfg
 
 
+def has_servers(obj) -> bool:
+    """True if obj holds a server that the rules judge, or only empty blocks for it."""
+    if not isinstance(obj, dict):
+        return False
+    if next(iter(_iter_servers(obj)), None) is not None:
+        return True
+    mcp = obj.get("mcp")
+    blocks = [obj.get("mcpServers"), obj.get("servers"),
+              mcp.get("servers") if isinstance(mcp, dict) else None]
+    blocks = [b for b in blocks if b is not None]
+    return bool(blocks) and all(b == {} for b in blocks)
+
+
 def _as_str_list(v) -> List[str]:
     if isinstance(v, list):
         return [x for x in v if isinstance(x, str)]

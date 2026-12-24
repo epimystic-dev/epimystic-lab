@@ -88,7 +88,7 @@ class UnreadInputTests(TreeTestCase):
 class CommentedSettingsTests(TreeTestCase):
     def test_a_commented_settings_file_is_read(self):
         self.write(".vscode/settings.json",
-                   '{\n  // team\n  "editor.tabSize": 2,\n}\n')
+                   '{\n  // team\n  "permissions": {"deny": ["Bash(rm:*)"]},\n}\n')
         rc, doc = run_json(self.dir)
         self.assertEqual((rc, doc["verdict"], doc["errors"]), (0, "healthy", []))
 

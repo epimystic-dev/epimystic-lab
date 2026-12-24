@@ -29,8 +29,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version="mcpservercheck " + __version__)
     p.add_argument("--json", action="store_true", help="Emit findings as deterministic JSON.")
     p.add_argument("--strict", action="store_true",
-                   help="Escalate INFO to needs-attention and unparsed "
-                        "files to errors; no-files to exit 2.")
+                   help="Show INFO findings and escalate them to needs-attention; "
+                        "unparsed files are errors; an unknown verdict exits 2.")
     p.add_argument("--include-info", action="store_true",
                    help="Include INFO findings in text/JSON output (always counted).")
     p.add_argument("--disable", action="append", default=[], metavar="RULE_ID",

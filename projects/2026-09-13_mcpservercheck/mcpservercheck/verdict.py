@@ -13,6 +13,17 @@ def effective_errors(result: ScanResult, strict: bool = False) -> Tuple[str, ...
     return errors
 
 
+def nothing_checked(result: ScanResult) -> str:
+    """Why no rule had anything to judge, or "" if there was something."""
+    if result.files_scanned <= 0:
+        return "no file with a matching name was found"
+    if result.files_unparsed >= result.files_scanned:
+        return "no file could be read as JSON"
+    if result.files_unparsed + result.files_unrecognised >= result.files_scanned:
+        return "no file that could be read holds a server block that the rules judge"
+    return ""
+
+
 def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     """Roll up findings into a single verdict.
 
@@ -21,7 +32,8 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
     - Any HIGH                  -> UNHEALTHY
     - Any MEDIUM (no HIGH)      -> NEEDS_ATTENTION
     - Scan incomplete, or no
-      file could be parsed      -> UNKNOWN
+      file that was parsed
+      holds a server block      -> UNKNOWN
     - Only INFO (no HIGH/MED)   -> HEALTHY (default), NEEDS_ATTENTION (strict)
     - No findings + files > 0   -> HEALTHY
     """
@@ -36,7 +48,7 @@ def compute_verdict(result: ScanResult, strict: bool = False) -> Verdict:
         return Verdict.UNHEALTHY
     if has_medium:
         return Verdict.NEEDS_ATTENTION
-    if result.incomplete or result.files_unparsed >= result.files_scanned:
+    if result.incomplete or nothing_checked(result):
         return Verdict.UNKNOWN
     if has_info:
         return Verdict.NEEDS_ATTENTION if strict else Verdict.HEALTHY

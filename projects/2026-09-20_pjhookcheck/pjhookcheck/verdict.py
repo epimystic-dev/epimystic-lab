@@ -14,6 +14,13 @@ def _filtered(findings: Iterable[Finding], include_info: bool) -> Iterable[Findi
         yield f
 
 
+def nothing_checked(result: ScanResult) -> str:
+    """Why no rule had anything to judge, or "" if there was something."""
+    if result.files_scanned == 0 and not result.incomplete:
+        return "no package.json was found"
+    return ""
+
+
 def compute_verdict(result: ScanResult, options: Options) -> Verdict:
     """Roll findings up to one verdict.
 

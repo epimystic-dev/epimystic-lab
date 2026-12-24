@@ -65,7 +65,7 @@ Exit codes follow the lab's Convention B (severity-tiered rollup):
 | `healthy` | 0 |
 | `needs-attention` | 1 |
 | `unhealthy` (any HIGH, which includes `RNV-000`: a path that does not exist, a file or folder that cannot be read, or a file that cannot be parsed or checked) | 2 |
-| `unknown` (no files scanned) | 1 (or 2 under `--strict`) |
+| `unknown` (no Renovate configuration found; the report says so) | 1 (or 2 under `--strict`) |
 
 An internal error exits with 2 and one line on stderr, as does a usage error.
 
@@ -77,7 +77,7 @@ JSON shape (since 0.2.0): one wrapping object with `tool`, `version`, `source` (
 
 ### HIGH
 
-- **RNV-000** - The path does not exist, or the file could not be read or parsed. No rule has checked it, so this id cannot be disabled.
+- **RNV-000** - The path does not exist, the file could not be read or parsed, or its JSON is not an object. No rule has checked it, so this id cannot be disabled.
 - **RNV-001** - `enabled: false` at the document root (stealth-off). The whole config is silently disabled: no vulnerability-driven PRs, no update PRs, no audit trail of inaction. A deleted file is louder than a disabled one.
 - **RNV-002** - Root `automerge: true` with no `minimumReleaseAge` set anywhere (unguarded auto-merge). Direct response to the LiteLLM 2026 shape: without a quarantine window, Renovate can auto-merge a release the registry has not had time to yank.
 - **RNV-003** - `extends` entry references a repo preset (`github>owner/config`, `gitlab>owner/config`, raw URL, etc.) without a `#<tag>` or `@<40-hex-sha>` pin (mutable supply-chain source).
@@ -104,6 +104,7 @@ INFO rules are hidden by default. Surface them with `--include-info` (no verdict
 - Rule semantics are **shape-only**. The tool does not resolve `extends` presets at scan time, does not fetch remote URLs, does not evaluate expressions. It reports what the config *says*; a dynamic Renovate run can still refuse to auto-merge for reasons the config does not surface.
 - The parser is a JSONC superset of plain JSON (comments, trailing commas). Full JSON5 (unquoted keys, single-quoted strings) is **not** supported; a `.json5` config using those features surfaces as a parse error.
 - The file has to be UTF-8, with or without a byte-order mark, and nested no deeper than 256 levels. Anything else is `RNV-000`, like any file that cannot be read or parsed.
+- JSON that is not an object is `RNV-000` too, because it cannot be a Renovate configuration. Only a `package.json` that a folder scan finds is then left out, like one without a `renovate` key. A configuration without any of the settings that the rules look at is normal and stays `healthy`.
 - The RNV-003 pin check accepts any `#<text>` suffix as "pinned" and does not distinguish a tag from a SHA. For the strongest pin, use `@<40-hex-sha>`: a tag can be moved, a commit SHA cannot.
 - The RNV-004 credential detector matches well-known literal shapes (JWT, AWS, GitHub, PEM, bearer assignment). An opaque high-entropy string without one of these shape markers will not fire.
 - The RNV-010 default floor of 7 days is the practical minimum; raise to 14 via `--min-quarantine-days 14` for the preferred posture.
@@ -122,6 +123,13 @@ python -m unittest discover -s tests
 ```
 
 The suite covers package-surface invariants (the shared contract: `__version__`, `Severity`, `Verdict`, `Finding`, `ScanResult`, `ALL_RULES`, `Rule`, `main`), per-rule positive-and-negative discrimination, CLI flag handling, verdict rollup, text and JSON output shape, the parser, and a subprocess cp1252-console reporter invariant.
+
+## Changes in 0.4.1
+
+- A file whose JSON is not an object is a HIGH finding `RNV-000` (exit 2). Before, it
+  was called healthy. A `package.json` of that kind is an error only if it was named;
+  a folder scan leaves it out.
+- If no configuration was found, the text report says so in one line.
 
 ## Changes in 0.4.0
 

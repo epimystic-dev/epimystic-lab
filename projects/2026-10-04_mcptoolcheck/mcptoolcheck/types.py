@@ -58,6 +58,9 @@ class ScanResult:
     tools_scanned: int = 0
     verdict: Verdict = Verdict.UNKNOWN
     error: Optional[str] = None
+    # How many files were read but hold nothing that the rules judge. If no
+    # other file was read, the verdict is unknown.
+    files_unrecognised: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +69,7 @@ class ScanResult:
             "tools_scanned": self.tools_scanned,
             "findings": [f.to_dict() for f in self.findings],
             "error": self.error,
+            "files_unrecognised": self.files_unrecognised,
         }
 
 

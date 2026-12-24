@@ -34,10 +34,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true",
                    help="Emit the structured report on stdout instead of text.")
     p.add_argument("--strict", action="store_true",
-                   help="Escalate INFO findings to unhealthy; "
-                        "no files scanned becomes rc 2.")
+                   help="Show INFO findings and escalate them to unhealthy; "
+                        "an unknown verdict becomes rc 2.")
     p.add_argument("--include-info", action="store_true",
-                   help="Show INFO findings (hidden by default).")
+                   help="Show INFO findings (hidden without this or --strict).")
     p.add_argument("--disable", action="append", default=[], metavar="RULE",
                    help="Disable one rule id (repeatable).")
     p.add_argument("--list-rules", action="store_true",

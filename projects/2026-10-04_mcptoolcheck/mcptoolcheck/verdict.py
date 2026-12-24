@@ -9,7 +9,8 @@ Rules:
                                                    if options.strict,
                                                    else HEALTHY   (rc 0)
   - no findings at all, files scanned          -> HEALTHY         (rc 0)
-  - no files scanned                           -> UNKNOWN         (rc 1
+  - no files scanned, or none that holds
+    a tool descriptor                          -> UNKNOWN         (rc 1
                                                    default, rc 2
                                                    if --strict)
 """
@@ -22,7 +23,8 @@ from .types import Finding, Options, Severity, Verdict
 
 
 def compute_verdict(
-    findings: List[Finding], files_scanned: int, options: Options
+    findings: List[Finding], files_scanned: int, options: Options,
+    files_unrecognised: int = 0,
 ) -> Verdict:
     # Any HIGH finding dominates the rollup - even when files_scanned
     # is 0 (as happens on an OSError at open time, where the IO error
@@ -38,6 +40,8 @@ def compute_verdict(
     infos = [f for f in findings if f.severity is Severity.INFO]
     if infos and options.strict:
         return Verdict.NEEDS_ATTENTION
+    if files_unrecognised >= files_scanned:
+        return Verdict.UNKNOWN
     return Verdict.HEALTHY
 
 

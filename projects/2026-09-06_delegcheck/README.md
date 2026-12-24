@@ -13,7 +13,7 @@ When the **delegation configuration itself** is shape-defective, the runtime
 authorization layer inherits a structural weakness that cannot be recovered
 at request time.
 
-Three arXiv papers this week (2026-08-31 to 2026-09-01) converge on the same
+Three arXiv papers from 2026-08-31 to 2026-09-01 converge on the same
 observation from independent angles:
 
 - arXiv 2609.00267 ("Delegation Without Trust: An Empirical Gap Analysis of
@@ -62,11 +62,12 @@ Findings roll up into a single **verdict**:
 - Any HIGH -> `unhealthy` (exit 2)
 - Any MEDIUM (no HIGH) -> `needs-attention` (exit 1)
 - INFO only + files scanned -> `healthy` (default) or `needs-attention` (`--strict`)
-- No findings + files scanned -> `healthy` (exit 0)
 - An error (see below) -> `unhealthy` (exit 2), whatever the findings
-- No files scanned, or none of them could be parsed -> `unknown` (exit 1 default, exit 2 `--strict`)
+- No file scanned, none that could be parsed, or none that holds a delegation
+  block (see "Config shapes recognised") -> `unknown` (exit 1 default, exit 2 `--strict`)
 - Files left out at `--max-files`, no HIGH or MEDIUM -> `unknown`
 - Path does not exist, a usage error, or an internal error -> stderr + exit 2
+- None of these cases -> `healthy` (exit 0)
 
 ### Files that cannot be read
 
@@ -106,7 +107,7 @@ delegcheck                            # scan cwd, text output
 delegcheck path/to/dir                # scan a directory
 delegcheck path/to/one_file.json      # scan a single file
 delegcheck --json path                # machine-readable JSON
-delegcheck --strict path              # INFO -> needs-attention; unparsed files -> errors; no-files -> exit 2
+delegcheck --strict path              # INFO shown and -> needs-attention; unparsed files -> errors; unknown -> exit 2
 delegcheck --include-info path        # surface INFO findings in text output
 delegcheck --disable DEL-001 path     # disable one rule (repeatable)
 delegcheck --glob "*.mcp" path        # extend default file-glob set (repeatable)
@@ -128,18 +129,51 @@ top-level keys:
 
 The shape is a small opinionated schema that captures how MCP-style server
 descriptors, LangGraph agent manifests, CrewAI role declarations, and
-similar tool-registry JSONs commonly express delegation. Files that do not
-contain any of these keys produce zero findings (nothing to score).
+similar tool-registry JSONs commonly express delegation.
+
+A file holds a delegation block if one of the three lists has an entry that is an
+object, if there is a single `credential` object, or if `authorization` has a text
+under `mode`, `policy` or `gate`. A file whose blocks are all empty, such as
+`{"tools": []}`, counts too: nothing can be wrong in it. If no file that was read
+holds a delegation block, no rule had anything to judge. The verdict is then
+`unknown`, for example after a mistyped key or in a folder that has only other
+JSON files, and the report says so:
+
+```
+$ delegcheck typo.json
+verdict: unknown
+files_scanned=1 findings_total=0 high=0 medium=0 info=0 files_unparsed=0
+findings_visible=0 findings_hidden=0
+  UNKNOWN nothing was checked: no file that could be read holds a delegation block that the rules judge
+```
+
+One file with a delegation block is enough for a verdict. The files that were read
+but hold none are only counted, in `files_unrecognised` in the JSON report.
+
+A file named on the command line whose JSON is not an object is an error, and so
+is a `.jsonl` file with a line that is not an object. In a folder scan neither is an
+error: such JSON is passed over, because it may belong to anything.
 
 ### Text output shape
 
+`delegcheck examples/weak_delegation.json` prints:
+
 ```
 verdict: unhealthy
-files_scanned=1 findings_total=3 high=2 medium=1 info=0 files_unparsed=0
-findings_visible=3 findings_hidden=0
-  HIGH DEL-001 config.json:8:7 bearer credential 'root_token' has unbounded scope '*'
-  HIGH DEL-003 config.json:33:3 authorization gated inside the model (mode='llm')
-  MEDIUM DEL-006 config.json:14:7 tool 'shell_exec' has wildcard entry in permitted_agents
+files_scanned=1 findings_total=12 high=7 medium=5 info=0 files_unparsed=0
+findings_visible=12 findings_hidden=0
+  HIGH DEL-001 examples/weak_delegation.json:8:7 bearer credential 'root_token' has unbounded scope '*'
+  HIGH DEL-002 examples/weak_delegation.json:13:15 tool 'shell_exec' has no principal identity field (owner / principal / identity / sub)
+  HIGH DEL-002 examples/weak_delegation.json:17:15 tool 'http_call' has no principal identity field (owner / principal / identity / sub)
+  HIGH DEL-005 examples/weak_delegation.json:20:3 delegation edge orchestrator -> worker-1 has no depth cap (max_depth / hop_limit); sub-agents can re-delegate unbounded
+  HIGH DEL-005 examples/weak_delegation.json:20:3 delegation edge worker-1 -> orchestrator has no depth cap (max_depth / hop_limit); sub-agents can re-delegate unbounded
+  HIGH DEL-004 examples/weak_delegation.json:24:7 delegation reuses parent credential 'root_token' verbatim without a scope-narrowing field (confused-deputy shape)
+  HIGH DEL-003 examples/weak_delegation.json:33:3 authorization gated inside the model (mode='llm'); authorization should be enforced by an external policy engine
+  MEDIUM DEL-007 examples/weak_delegation.json:5:15 bearer credential 'root_token' has no expiry / TTL field
+  MEDIUM DEL-006 examples/weak_delegation.json:14:7 tool 'shell_exec' has wildcard entry in permitted_agents
+  MEDIUM DEL-009 examples/weak_delegation.json:20:3 delegation cycle detected: orchestrator -> worker-1 -> orchestrator
+  MEDIUM DEL-008 examples/weak_delegation.json:25:7 delegation orchestrator -> worker-1 claims trust_boundary='internal' but crosses distinct principals
+  MEDIUM DEL-008 examples/weak_delegation.json:25:7 delegation worker-1 -> orchestrator claims trust_boundary='internal' but crosses distinct principals
 ```
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width
@@ -168,7 +202,7 @@ a broader family of small offline linters:
 - Agent-consumed content hygiene: `elevatescan`
 - **Agent-delegation configuration hygiene** (this tool)
 
-`elevatescan` (last cycle) detects escalation *shapes* in the content an
+`elevatescan` detects escalation *shapes* in the content an
 agent will ingest. `delegcheck` detects escalation *susceptibility* in the
 delegation configuration itself: the orthogonal question, on the orthogonal
 surface, before the same runtime.
@@ -219,6 +253,19 @@ categories). The authors' reference code, empirical datasets, subject
 harnesses, and per-paper measurement code were **not** consulted. This
 project is not affiliated with or endorsed by any of the cited authors,
 their institutions, or any AI vendor or product.
+
+## Changes in 0.5.1
+
+- If no file that was read holds a delegation block, the verdict is `unknown`
+  (exit 1; exit 2 with `--strict`), and the report says why. Before, it was
+  `healthy`, for example after a mistyped key. A CI job that scans a folder without
+  a delegation configuration on purpose has to allow exit 1.
+- A named file whose JSON is not an object, or a named `.jsonl` file with such a
+  line, is an error (exit 2). Before, it was called healthy.
+- `--strict` shows the INFO findings, which decide the verdict there. Before, they
+  were only counted.
+- The JSON report has a new key `files_unrecognised`: how many files were read but
+  hold no delegation block.
 
 ## Changes in 0.5.0
 

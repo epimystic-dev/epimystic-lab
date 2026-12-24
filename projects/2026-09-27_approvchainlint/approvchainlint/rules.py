@@ -280,6 +280,31 @@ def _iter_permission_scopes(doc: Any) -> List[Tuple[str, str]]:
     return out
 
 
+def _has_entry(value: Any, kinds: Any) -> bool:
+    return isinstance(value, list) and any(isinstance(e, kinds) for e in value)
+
+
+def has_approval_shape(doc: Any) -> bool:
+    """True if doc holds something that the rules judge, or only empty blocks for it."""
+    if not is_object(doc):
+        return False
+    perm = _permissions(doc)
+    scopes = [perm[k] for k in ("allow", "ask", "deny") if k in perm]
+    if (
+        isinstance(perm.get("defaultMode"), str)
+        or any(_has_entry(v, str) for v in scopes)
+        or _mcp_servers(doc)
+        or any(_has_entry(doc.get(k), dict) for k in ("tools", "approvals"))
+        or any(_has_entry(doc.get(k), (str, dict)) for k in _STARTUP_APPROVAL_FIELDS)
+    ):
+        return True
+    keys = ("mcpServers", "tools", "approvals") + _STARTUP_APPROVAL_FIELDS
+    blocks = [doc[k] for k in keys if k in doc]
+    if "permissions" in doc:
+        blocks.extend(scopes or [doc["permissions"]])
+    return bool(blocks) and all(b in ([], {}) for b in blocks)
+
+
 # ---------- Individual rules ----------
 
 

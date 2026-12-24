@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TextIO
 
-from .types import ScanResult, Severity
+from .types import ScanResult, Severity, Verdict
 
 
 _SEVERITY_ORDER = (Severity.HIGH, Severity.MEDIUM, Severity.INFO)
@@ -46,6 +46,13 @@ def write_text(result: ScanResult, stream: TextIO) -> None:
     (header + hint) so grep-based CI pipelines can anchor on the
     rule-id line.
     """
+    if result.verdict is Verdict.UNKNOWN:
+        stream.write(
+            "agentmemcheck: nothing was checked: "
+            + ("no file that was read holds a memory entry that the rules judge" if result.files_scanned
+               else "no file with a matching name was found")
+            + "\n"
+        )
     if not result.findings:
         stream.write(
             "agentmemcheck: " + result.verdict.value

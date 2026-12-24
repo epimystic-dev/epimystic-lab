@@ -75,7 +75,7 @@ class NamedFileTests(TreeTestCase):
         self.assertTrue(doc["findings"])
 
     def test_a_comment_marker_inside_a_string_is_kept(self):
-        path = self.write("mcp.json", '{"url": "https://a.example/x", "b": "/* , ] */"}')
+        path = self.write("mcp.json", '{"mcpServers": {}, "url": "https://a.example/x", "b": "/* , ] */"}')
         rc, doc = run_json(path)
         self.assertEqual((rc, doc["errors"]), (0, []))
 
@@ -137,7 +137,7 @@ class JsonLinesTests(TreeTestCase):
         self.assertTrue(doc["findings"])
 
     def test_windows_line_ends(self):
-        path = self.write("a.jsonl", '{"a": 1}\r\n\r\n{"b": 2}\r\n')
+        path = self.write("a.jsonl", '{"mcpServers": {}}\r\n\r\n{"b": 2}\r\n')
         self.assertEqual(run(path)[0], 0)
 
 

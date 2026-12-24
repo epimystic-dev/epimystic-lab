@@ -79,7 +79,7 @@ The exit code reflects the verdict:
 | `healthy`         | 0  | No findings, or INFO only without `--strict`. |
 | `needs-attention` | 1  | Any MEDIUM, or INFO under `--strict`. |
 | `unhealthy`       | 2  | Any HIGH, which includes `DC-000`: a path that does not exist, a file or folder that cannot be read, or a file that cannot be parsed or checked. |
-| `unknown`         | 1 (`2` under `--strict`) | No files scanned. |
+| `unknown`         | 1 (`2` under `--strict`) | No file scanned; the report says so. |
 
 An internal error exits with 2 and one line on stderr, as does a usage error.
 
@@ -95,7 +95,9 @@ An internal error exits with 2 and one line on stderr, as does a usage error.
 
 The file has to be UTF-8, with or without a byte-order mark, and nested no deeper
 than 256 levels. Anything else is a HIGH finding `DC-000`, like any file that cannot
-be read or parsed.
+be read or parsed. So is JSON that is not an object, because it cannot be a
+devcontainer.json. A file without any of the settings that the rules look at is
+normal and stays `healthy`.
 
 ## Rules
 
@@ -104,7 +106,7 @@ or `--strict` is passed.
 
 | ID       | Severity | What it flags |
 |---       |---       |---            |
-| DC-000   | HIGH     | The path does not exist, or the file could not be read or parsed. No rule has checked it, so this id cannot be disabled. |
+| DC-000   | HIGH     | The path does not exist, the file could not be read or parsed, or its JSON is not an object. No rule has checked it, so this id cannot be disabled. |
 | DC-001   | HIGH     | Lifecycle command pipes a network fetch (curl / wget / Invoke-WebRequest) into a shell interpreter. Runs whatever bytes the server returns on every container create or attach. |
 | DC-002   | HIGH     | Lifecycle command installs from a VCS URL (`pip install git+`, `git clone`) without an `@<40-hex-SHA>` commit pin. Mutable supply-chain source. |
 | DC-003   | HIGH     | `features` entry references an OCI image / Git URL / HTTP tarball without an `@sha256:<digest>` or `@<40-hex-git-SHA>` pin. |
@@ -132,14 +134,16 @@ carries:
   (`aws_access_key_id`, `aws_secret_access_key`, `aws_session_token`),
   GitHub (`github_token`, `gh_token`), package registries (`npm_token`,
   `pypi_token`, `cargo_token`), model hubs (`hf_token`, `huggingface_token`),
-  and any host variable whose name ends in a credential-shaped suffix (`_API_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD` and similar - the full list is `sensitive_host_env_suffixes` in `types.py`), which covers vendor keys no fixed list could enumerate. Others named explicitly:
-  (`docker_password`, `slack_token`, `gitlab_token`, `circle_token`).
+  and any host variable whose name ends in a credential-shaped suffix (`_API_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD` and similar - the full list is `sensitive_host_env_suffixes` in `types.py`), which covers vendor keys no fixed list could enumerate. Also named explicitly:
+  `docker_password`, `slack_token`, `gitlab_token`, `circle_token`.
 
 A store that spelled a sensitive host variable with a different name
 (e.g. `MY_COMPANY_LOGIN`) will not trigger DC-009; the
 vocabulary is intentionally conservative to keep false positives low.
 
 ## Example
+
+The hints are shortened to `...` here:
 
 ```bash
 $ cat .devcontainer/devcontainer.json
@@ -152,20 +156,26 @@ $ cat .devcontainer/devcontainer.json
 }
 
 $ devcontainercheck .devcontainer/devcontainer.json
-HIGH DC-001 .../devcontainer.json .postCreateCommand: lifecycle command pipes a network fetch into a shell interpreter
+HIGH DC-003 .devcontainer/devcontainer.json .features.ghcr.io/devcontainers/features/node:1: feature reference 'ghcr.io/devcontainers/features/node:1' is not pinned by sha256 digest (mutable tag)
     hint: ...
-HIGH DC-003 .../devcontainer.json .features.ghcr.io/.../node:1: feature reference ... is not pinned by sha256 digest (mutable tag)
+HIGH DC-001 .devcontainer/devcontainer.json .postCreateCommand: lifecycle command pipes a network fetch into a shell interpreter
     hint: ...
-MEDIUM DC-006 .../devcontainer.json .mounts[0]: mounts[0] bind-mounts sensitive host path '/var/run/docker.sock'
+MEDIUM DC-010 .devcontainer/devcontainer.json .image: image 'python:latest' uses a mutable tag; pin to @sha256:<digest> for reproducibility
     hint: ...
-MEDIUM DC-007 .../devcontainer.json .runArgs[0]: runArgs[0] = '--privileged' grants a container-escape-relevant capability
+MEDIUM DC-006 .devcontainer/devcontainer.json .mounts[0]: mounts[0] bind-mounts sensitive host path '/var/run/docker.sock'
     hint: ...
-MEDIUM DC-010 .../devcontainer.json .image: image 'python:latest' uses a mutable tag; pin to @sha256:<digest> for reproducibility
+MEDIUM DC-007 .devcontainer/devcontainer.json .runArgs[0]: runArgs[0] = '--privileged' grants a container-escape-relevant capability
     hint: ...
 devcontainercheck: unhealthy; files=1 findings=5
 ```
 
 The healthy sibling (`examples/healthy_devcontainer.json`) exits 0.
+
+## Changes in 0.3.1
+
+- A file whose JSON is not an object is a HIGH finding `DC-000` (exit 2). Before, it
+  was called healthy.
+- If no file was found, the text report says so in one line.
 
 ## Changes in 0.3.0
 

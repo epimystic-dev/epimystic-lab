@@ -24,6 +24,8 @@ NAME = "mcp.json"
 # One finding of rule MSC-001. The word in the note takes the byte under test.
 WEAK = '{"note": "caf\u00e9", "servers": {"a": {"command": "bash", "args": ["-c", "echo hi"]}}}'
 TOO_DEEP = "nesting deeper than 256 levels"
+# A file of this kind in which there is nothing to find.
+EMPTY = '{"mcpServers": {}}'
 
 
 def run(*args):
@@ -66,8 +68,9 @@ class TreeTestCase(unittest.TestCase):
 
 class NestingTests(TreeTestCase):
     def test_256_levels_are_read(self):
-        for text in (arrays(256), objects(256)):
-            with self.subTest(text=text[:6]):
+        for value in (arrays(255), objects(255)):
+            text = '{"mcpServers": {}, "a": ' + value + "}"
+            with self.subTest(value=value[:6]):
                 rc, doc = run_json(self.write(NAME, text))
                 self.assertEqual((rc, doc["verdict"]), (0, "healthy"))
 
@@ -78,10 +81,10 @@ class NestingTests(TreeTestCase):
                                TOO_DEEP + " at line 2 column 1281")
 
     def test_brackets_that_are_text_do_not_count(self):
-        for text in ('{"a": "' + "[" * 300 + '"}',
-                     '{"a": "\\"' + "{" * 300 + '"}',
-                     "// " + "[" * 300 + "\n{}",
-                     "/* " + "[" * 300 + " */ {}"):
+        for text in ('{"mcpServers": {}, "a": "' + "[" * 300 + '"}',
+                     '{"mcpServers": {}, "a": "\\"' + "{" * 300 + '"}',
+                     "// " + "[" * 300 + "\n" + EMPTY,
+                     "/* " + "[" * 300 + " */ " + EMPTY):
             with self.subTest(text=text[:12]):
                 self.assertEqual(run(self.write(NAME, text))[0], 0)
 
@@ -135,7 +138,7 @@ class EncodingTests(TreeTestCase):
 
 class FolderTests(TreeTestCase):
     def test_an_unrelated_file_that_is_not_utf_8_is_counted(self):
-        self.write("a.json", "{}")
+        self.write("a.json", EMPTY)
         path = self.write("tsconfig.json", b'{"note": "caf\xe9"}')
         rc, doc = run_json(self.dir)
         self.assertEqual((rc, doc["verdict"], doc["errors"]), (0, "healthy", []))
@@ -143,7 +146,7 @@ class FolderTests(TreeTestCase):
         self.assertEqual(run("--strict", self.dir)[0], 2)
 
     def test_a_relevant_key_is_seen_in_utf_16(self):
-        self.write("a.json", "{}")
+        self.write("a.json", EMPTY)
         for encoding in ("utf-16", "utf-16-le", "utf-16-be"):
             with self.subTest(encoding=encoding):
                 self.write("other.json", WEAK.encode(encoding))
@@ -154,7 +157,7 @@ class FolderTests(TreeTestCase):
     def test_a_file_that_is_nested_too_deeply_is_always_an_error(self):
         # The keys of this config are not among those that mark a broken file
         # as relevant, and the last text has none at all.
-        self.write("a.json", "{}")
+        self.write("a.json", EMPTY)
         weak = '{"helper": {"url": "http://example.invalid/mcp", "x": '
         cases = {
             "agent.json": weak + arrays(256) + "}}",
@@ -174,7 +177,7 @@ class FolderTests(TreeTestCase):
 
     def test_brackets_in_unrelated_utf_16_are_not_nesting(self):
         # Read byte by byte, U+5C0F ends in a backslash and U+5B89 in "[".
-        self.write("a.json", "{}")
+        self.write("a.json", EMPTY)
         text = '{"a": "\u5c0f", "b": "' + "\u5b89" * 300 + '"}'
         for name in ("strings.json", "strings.jsonl"):
             with self.subTest(name=name):
@@ -229,8 +232,8 @@ class LockedFolderTests(TreeTestCase):
         self.assertIn("Permission denied", doc["errors"][0])
 
     def test_a_folder_below_the_named_one(self):
-        self.write("a/" + NAME, "{}")
-        self.write("locked/" + NAME, "{}")
+        self.write("a/" + NAME, EMPTY)
+        self.write("locked/" + NAME, EMPTY)
         locked = os.path.join(self.dir, "locked")
         self.assertEqual(run_json(self.dir)[0], 0)
         rc, doc = self.run_locked(locked, self.dir)

@@ -23,6 +23,11 @@ In a linter with `--disable` or `--only`, an unknown rule id is a usage error to
     python -m jsonlcheck --help          # rc=0
     python -m jsonlcheck --nope           # rc=2 (argparse: unrecognized arguments)
 
+With `python -m`, Python looks for modules in the current folder first, so a file there
+such as `json.py` would run in place of the module of that name in the standard library.
+In a folder that you do not trust, use the installed command (`skillcheck .`) or, from
+Python 3.11 on, `python -P -m <tool>`.
+
 ## Exit codes
 
 ### The one invariant every tool upholds
@@ -33,6 +38,14 @@ findings, unreadable input, or an internal error. A CI script that only cares
 "did anything worth attention happen" can rely on `test $? -eq 0` uniformly across
 all twenty-one tools. An internal error ends with exit code `2` and one line on
 stderr (`<tool>: internal error: ...`), because `1` means warnings only in most tools.
+
+There are two exceptions. `jsonlcheck` ends with `0` if it has only warnings. It has one
+warning, `no-final-newline`: the file does not end with a newline. `aicontribcheck` ends
+with `0` if its verdict is `allowed`, also when it lists warnings.
+
+INFO findings do not count here. Without `--strict` they leave the code at `0` in the
+fourteen tools with a `healthy` verdict, also where the JSON report lists them. Only in
+`pjhookcheck` and `approvchainlint` does `--include-info` make it `1`.
 
 Evidence (rows 1-7 run 2026-08-11; rows 8-9 run 2026-09-02; row 10 run 2026-09-04; row 11 run 2026-09-11; row 12 run 2026-09-16; rows 13-14 run 2026-09-19; rows 15 and 21 run 2026-12-24; row 16 run 2026-10-31; row 17 run 2026-11-03; row 18 run 2026-11-04; row 19 run 2026-11-05; row 20 run 2026-11-07):
 
@@ -113,8 +126,8 @@ the wider output shape.
 Tools split between two conventions when a finding is present:
 
 - **Convention A - severity-blind.** `rc=1` for any finding, `rc=2` reserved for
-  usage/IO error. Followed by `envcheck`, and by `jsonlcheck` except for a file that it
-  cannot read, which is `1` too.
+  usage/IO error. Followed by `envcheck`, and by `jsonlcheck` with two differences: a
+  file that it cannot read is `1` too, and its warning `no-final-newline` alone is `0`.
 - **Convention B - severity-tiered.** `rc=1` for warnings only, `rc=2` for errors
   OR unrecoverable IO. Followed by `jwtcheck`, `reqcheck`, `licensechain`,
   `agentmdlint`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`,
@@ -123,8 +136,13 @@ Tools split between two conventions when a finding is present:
   (`healthy` / `needs-attention` / `unhealthy`) whose rc mapping is `0 / 1 / 2` -
   a verdict wrapper over the same severity tiers, not a separate convention. A
   fourth verdict, `unknown`, means that nothing was checked or that something was
-  left out; it is `1` by default and `2` under `--strict`. `sarifcheck` ends with `2`
-  if a file or folder could not be read, whatever the verdict.
+  left out; it is `1` by default and `2` under `--strict`, and always `2` in
+  `replacecheck`. Under `--strict`, `pjhookcheck` and `approvchainlint` call it
+  `unhealthy`. A file or folder that is
+  reported as unreadable gives `2`, with exceptions in three tools. In `sarifcheck`,
+  `nbshape` and `oraclecheck`, MEDIUM findings without a HIGH one keep the code at `1`.
+  If there are neither HIGH nor MEDIUM findings, `sarifcheck` ends with `2`; `nbshape` and
+  `oraclecheck` end with `1`, or with `2` under `--strict`.
 - **Convention C - verdict-based.** `rc` reflects a policy verdict rather than
   finding severity: `1` = `unknown` / `conditional`, `2` = `banned` / `conflict`
   (or `unsafe`). Used by `aicontribcheck` and `skillcheck`. This convention is a
@@ -139,15 +157,15 @@ release rather than as silent drift.
 ### `--strict`
 
 Eighteen of the twenty-one linters expose `--strict`, though the semantic differs
-across three families. `jwtcheck` exposes an equivalent knob via
-`--severity error`. `jsonlcheck` and `envcheck` do not expose `--strict`; a
-finding is a finding under their severity-blind exit code (Convention A).
+across three families. `jwtcheck` has none; its `--severity error` leaves warnings out of
+the report, and the exit code stays the same. `jsonlcheck` and `envcheck` have none either;
+a finding is a finding under their severity-blind exit code (Convention A), apart from
+the `jsonlcheck` warning named there.
 
-Evidence (rows 1-8 run 2026-09-12; row 9 run 2026-09-16; rows 10-11 run 2026-09-19;
-row 12 run 2026-10-30; row 13 run 2026-10-31; row 14 run 2026-11-03; row 15 run 2026-11-04;
-row 16 run 2026-11-05; row 17 run 2026-11-07; row 18 run 2026-12-24;
-`--strict` behaviour quoted verbatim from each tool's `python -m <tool> --help`
-output):
+Evidence (rows 1-7 run 2026-09-12; rows 10-11 run 2026-09-19; row 14 run 2026-11-03;
+row 15 run 2026-11-04; row 16 run 2026-11-05; row 17 run 2026-11-07;
+rows 8, 9, 12, 13 and 18 run 2026-12-24;
+`--strict` behaviour as each tool's `python -m <tool> --help` describes it):
 
 | Tool           | Family              | `--strict` behaviour                                       |
 |----------------|---------------------|------------------------------------------------------------|
@@ -158,12 +176,12 @@ output):
 | agentmdlint    | verdict-rollup      | escalate info-only and no-file-found outcomes to nonzero   |
 | oraclecheck    | verdict-rollup      | escalate INFO findings and no-files-scanned to exit 1 / 2  |
 | elevatescan    | verdict-rollup      | INFO -> `needs-attention`; no-files -> exit 2              |
-| delegcheck     | verdict-rollup      | escalate INFO to `needs-attention` and unparsed files to errors; no-files to exit 2 |
-| mcpservercheck | verdict-rollup      | escalate INFO to `needs-attention` and unparsed files to errors; no-files to exit 2 |
+| delegcheck     | verdict-rollup      | show INFO findings and escalate them to `needs-attention`; unparsed files are errors; an unknown verdict exits 2 |
+| mcpservercheck | verdict-rollup      | show INFO findings and escalate them to `needs-attention`; unparsed files are errors; an unknown verdict exits 2 |
 | nbshape        | verdict-rollup      | escalate INFO to `needs-attention`; an unknown verdict exits 2 |
 | sarifcheck     | verdict-rollup      | escalate INFO to `needs-attention`; no files scanned exits 2 |
-| pjhookcheck    | verdict-rollup      | escalate INFO to `unhealthy`; no-files to exit 2           |
-| approvchainlint| verdict-rollup      | escalate INFO findings to unhealthy; no files scanned becomes rc 2 |
+| pjhookcheck    | verdict-rollup      | show INFO findings and escalate them to `unhealthy`; an unknown verdict becomes rc 2 |
+| approvchainlint| verdict-rollup      | show INFO findings and escalate them to `unhealthy`; an unknown verdict becomes rc 2 |
 | mcptoolcheck   | verdict-rollup      | surface INFO rules and treat INFO-only outcomes as needs-attention |
 | agentmemcheck  | verdict-rollup      | surface INFO rules and treat INFO-only outcomes as needs-attention |
 | devcontainercheck | verdict-rollup   | surface INFO rules and treat INFO-only outcomes as needs-attention |
@@ -230,7 +248,11 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 
 The version in brackets is the one that brought the wrapping shape. `incomplete` is newer
 in `skillcheck`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck` and `nbshape`,
-and so are `files_unparsed` and `unparsed`: they exist since 0.4.0.
+and so are `files_unparsed` and `unparsed`: they exist since 0.4.0. `delegcheck` and
+`mcpservercheck` (0.5.1+), `mcptoolcheck` and `agentmemcheck` (0.4.1+) and `approvchainlint`
+(0.3.1+) also have `files_unrecognised`, the number of files that were read without an
+error but do not hold the structure that the rules judge. A structure that is there but
+empty is not counted.
 
 Consumers should pin the tool version and pin the shape they parse. The next
 convergence pass is expected to standardise on `--json` (boolean) and a wrapping
@@ -375,7 +397,8 @@ are still in the repository.
 1. `python -m <tool> --help` returns `0`.
 2. `python -m <tool>` with a clean input returns `0` (with the noted `aicontribcheck`
    verdict caveat).
-3. `python -m <tool>` with findings returns non-zero.
+3. `python -m <tool>` with findings above INFO returns non-zero (except `jsonlcheck` if
+   `no-final-newline` is all it reports, and `aicontribcheck` if its verdict is `allowed`).
 4. Structured output is on stdout; diagnostics on stderr.
 5. Tools are stdlib-only, so `pip install` is not required to run any of them from
    a clean clone.
@@ -385,19 +408,24 @@ are still in the repository.
 |---|---|
 | A path named on the command line does not exist | Exit `2`, also when the other named paths are fine. `jsonlcheck` exits `1`, its code for every error in the input. |
 | The path exists but contains no file of the right kind | Verdict `unknown`: exit `1`, or `2` with `--strict` |
+| Files were read, but none holds the structure that the tool judges, for example after a mistyped key (`mcpservercheck`, `mcptoolcheck`, `agentmemcheck`, `approvchainlint`, `delegcheck`) | Verdict `unknown`: exit `1`, or `2` with `--strict`. A structure that is there but empty is `healthy`. |
+| A file named on the command line holds JSON that is not an object, nor a list where the tool accepts lists (the same five tools, `pjhookcheck`, `devcontainercheck` and `renovatelint`) | An error of that file: exit `2` |
 | A file cannot be opened or parsed, a folder cannot be listed, or the check of a file fails | Listed in `errors` or as a `-000` finding, in `agentmdlint` as `read_error` under `files`; the verdict is not `healthy` or `safe`. The other files are still judged. |
 | A file was read only in part, or the scan stopped at the file limit | Listed in `incomplete`, not in `errors`; `healthy` becomes `unknown`. A worse verdict stays, but `skillcheck` turns `suspicious` into `unknown` too. |
 
 The first row holds for all twenty-one linters and is locked by a missing-path test in
-the tests of each. The other rows hold for `skillcheck`,
+the tests of each. The third and the fourth row hold for the tools that they name, and
+the other rows for `skillcheck`,
 `agentmdlint`, `oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`,
 `sarifcheck`, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
-`devcontainercheck` and `renovatelint`. Three limits:
+`devcontainercheck` and `renovatelint`. Four limits:
 
 - The second row describes a run in which no path yields a file. If several paths
   are named, `pjhookcheck`, `approvchainlint`, `mcptoolcheck`, `agentmemcheck`,
   `devcontainercheck` and `renovatelint` do not mention a folder without a matching
   file beside a path that has one.
+- One file with the structure is enough for a verdict. The files that were read without
+  it are only counted, under `files_unrecognised` in the JSON report.
 - In a folder scan, `delegcheck` and `mcpservercheck` list a JSON file that is broken,
   not valid UTF-8 or above `--max-bytes`, and does not look like a configuration of
   their kind as far as it was read, under `unparsed`. It becomes an error under

@@ -8,7 +8,7 @@ from typing import List, Sequence, Tuple
 
 from ._walk import walk
 from .parse import is_too_deep, load_json, load_jsonl, strip_bom
-from .rules import run_rules
+from .rules import has_servers, run_rules
 from .types import Finding, ScanResult
 
 
@@ -86,30 +86,40 @@ def discover(root: str, globs: Sequence[str] = DEFAULT_GLOBS, max_files: int = D
     return discover_counted(root, globs=globs, max_files=max_files)[0]
 
 
+def _line_list(linenos) -> str:
+    """Name at most ten line numbers."""
+    shown = ", ".join(str(lineno) for lineno in linenos[:10])
+    if len(linenos) > 10:
+        shown += ", ... (" + str(len(linenos)) + " in total)"
+    return shown
+
+
 def _bad_lines_message(bad_lines) -> str:
     """Name the JSONL lines that do not parse; at most ten of them."""
-    shown = ", ".join(str(lineno) for lineno, _reason in bad_lines[:10])
-    if len(bad_lines) > 10:
-        shown += ", ... (" + str(len(bad_lines)) + " in total)"
+    shown = _line_list([lineno for lineno, _reason in bad_lines])
     lineno, reason = bad_lines[0]
     return "invalid JSON on line " + shown + " (line " + str(lineno) + ": " + reason + ")"
 
 
-def _scan(path: str, disabled, max_bytes: int):
-    """Scan a single file. Returns (findings, error_or_None, text_or_None).
+def _scan(path: str, disabled, max_bytes: int, named: bool):
+    """Scan a single file.
 
-    The text is there to judge whether an error matters. It is None if the
-    error counts whatever the file holds.
+    Returns (findings, error_or_None, text_or_None, recognised). The text is
+    there to judge whether an error matters. It is None if the error counts
+    whatever the file holds. recognised is True if the file holds something
+    that the rules judge. JSON that is not an object is an error if the file
+    was named, because it cannot be a file of this kind; a folder may hold
+    any JSON.
     """
     try:
         text, oversize, bad_byte = _read_capped(path, max_bytes)
     except OSError as e:
-        return [], "read-error: " + path + ": " + str(e), None
+        return [], "read-error: " + path + ": " + str(e), None, False
     if oversize:
         return [], (
             "read-error: " + path + ": larger than --max-bytes "
             + str(max_bytes) + "; not scanned"
-        ), text
+        ), text, False
     findings: List[Finding] = []
     problems: List[str] = []
     too_deep = False
@@ -117,6 +127,7 @@ def _scan(path: str, disabled, max_bytes: int):
         problems.append("not valid UTF-8 (byte " + str(bad_byte) + ")")
     if path.lower().endswith(".jsonl"):
         records, bad_lines = load_jsonl(text)
+        recognised = any(has_servers(obj) for _lineno, obj in records)
         for lineno, obj in records:
             per = run_rules(obj, text, path, disabled=disabled)
             for f in per:
@@ -124,11 +135,17 @@ def _scan(path: str, disabled, max_bytes: int):
         if bad_lines:
             problems.append(_bad_lines_message(bad_lines))
             too_deep = any(is_too_deep(reason) for _lineno, reason in bad_lines)
+        other = [lineno for lineno, obj in records if not isinstance(obj, dict)]
+        if named and other:
+            problems.append("not a JSON object on line " + _line_list(other))
     else:
         parsed, err = load_json(text)
+        recognised = err is None and has_servers(parsed)
         if err is None:
             # The rules get the original text, so their line numbers fit the file.
             findings.extend(run_rules(parsed, text, path, disabled=disabled))
+            if named and not isinstance(parsed, dict):
+                problems.append("the JSON is not an object")
         else:
             problems.append(err)
             too_deep = is_too_deep(err)
@@ -138,13 +155,13 @@ def _scan(path: str, disabled, max_bytes: int):
         # counted".
         if too_deep:
             text = None
-        return findings, "parse-error: " + path + ": " + "; ".join(problems), text
-    return findings, None, text
+        return findings, "parse-error: " + path + ": " + "; ".join(problems), text, recognised
+    return findings, None, text, recognised
 
 
 def scan_file(path: str, disabled=frozenset(), max_bytes: int = DEFAULT_MAX_BYTES):
     """Scan a single file. Returns (findings, error_or_None)."""
-    findings, err, _text = _scan(path, disabled, max_bytes)
+    findings, err, _text, _recognised = _scan(path, disabled, max_bytes, True)
     return findings, err
 
 
@@ -179,14 +196,18 @@ def scan_path(root: str, globs: Sequence[str] = DEFAULT_GLOBS, disabled=frozense
     ]
     unparsed: List[Tuple[str, str]] = []
     incomplete: List[str] = []
+    unrecognised = 0
+    named = os.path.isfile(root)
     for p in files:
         try:
-            fs, err, text = _scan(p, disabled, max_bytes)
+            fs, err, text, recognised = _scan(p, disabled, max_bytes, named)
         except Exception as e:
             # Whatever happens to one file, the others are still checked.
-            fs, err, text = [], "read-error: " + p + ": cannot check file: " + _reason(e), None
+            err = "read-error: " + p + ": cannot check file: " + _reason(e)
+            fs, text, recognised = [], None, False
         all_findings.extend(fs)
         if err is None:
+            unrecognised += not recognised
             continue
         if _is_relevant(root, p, text):
             errors.append(err)
@@ -205,4 +226,5 @@ def scan_path(root: str, globs: Sequence[str] = DEFAULT_GLOBS, disabled=frozense
         unparsed=tuple(unparsed),
         incomplete=tuple(incomplete),
         source=root,
+        files_unrecognised=unrecognised,
     )

@@ -66,8 +66,9 @@ class TreeTestCase(unittest.TestCase):
 
 class NestingTests(TreeTestCase):
     def test_256_levels_are_read(self):
-        for text in (arrays(256), objects(256)):
-            with self.subTest(text=text[:6]):
+        for value in (arrays(255), objects(255)):
+            text = '{"a": ' + value + "}"
+            with self.subTest(value=value[:6]):
                 rc, doc = run_json(self.write(NAME, text))
                 self.assertEqual((rc, doc["verdict"]), (0, "healthy"))
 

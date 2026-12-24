@@ -6,7 +6,7 @@ import os
 from typing import Iterable
 
 from ._walk import walk
-from .parse import load_text
+from .parse import holds_entries, load_text
 from .rules import run_all
 from .types import Finding, Options, ScanResult, Severity, Verdict
 from .verdict import compute_verdict
@@ -16,10 +16,21 @@ _EXTENSIONS = (".json", ".jsonl", ".ndjson")
 
 
 def scan_text(
-    content: str, path: str, options: Options
+    content: str, path: str, options: Options, named: bool = True
 ) -> ScanResult:
-    """Scan one memory-store string. ``path`` is the display label."""
+    """Scan one memory-store string. ``path`` is the display label.
+
+    JSON that is neither an object nor a list is an error if the file was
+    ``named``, because it cannot be a file of this kind. A folder may hold
+    any JSON.
+    """
     doc, store_meta, entries, err = load_text(content, path)
+    hint = "file could not be read as JSON or JSONL"
+    # doc is None for JSONL, whose lines are all objects.
+    scalar = not isinstance(doc, (dict, list)) and not entries
+    if err is None and named and scalar:
+        err = "the JSON is neither an object nor a list"
+        hint = "this cannot be a memory store"
     if err is not None:
         return ScanResult(
             findings=[Finding(
@@ -29,7 +40,7 @@ def scan_text(
                 entry_id="",
                 pointer="<root>",
                 path=path,
-                hint="file could not be read as JSON or JSONL",
+                hint=hint,
             )],
             files_scanned=1,
             entries_scanned=0,
@@ -41,8 +52,11 @@ def scan_text(
         findings=findings,
         files_scanned=1,
         entries_scanned=len(entries),
+        files_unrecognised=0 if holds_entries(doc, entries) else 1,
     )
-    r.verdict = compute_verdict(findings, r.files_scanned, options)
+    r.verdict = compute_verdict(
+        findings, r.files_scanned, options, r.files_unrecognised
+    )
     return r
 
 
@@ -74,14 +88,14 @@ def _not_checked(path: str, problem: str, reason: str) -> ScanResult:
     )
 
 
-def scan_file(path: str, options: Options) -> ScanResult:
+def scan_file(path: str, options: Options, named: bool = True) -> ScanResult:
     """Scan one file. Returns a ScanResult; IO errors become a single
     HIGH finding so the verdict rollup stays uniform.
     """
     try:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
-        return scan_text(content, path, options)
+        return scan_text(content, path, options, named)
     except (OSError, UnicodeDecodeError) as e:
         # A binary or non-UTF-8 file is unreadable input, reported as a finding like any other
         # unreadable file rather than as a traceback.
@@ -108,17 +122,20 @@ def scan_paths(
             for root, _dirs, files in walk(p, locked):
                 for name in files:
                     if name.endswith(_EXTENSIONS):
-                        r = scan_file(os.path.join(root, name), options)
+                        r = scan_file(os.path.join(root, name), options, named=False)
                         merged.findings.extend(r.findings)
                         merged.files_scanned += r.files_scanned
                         merged.entries_scanned += r.entries_scanned
+                        merged.files_unrecognised += r.files_unrecognised
         else:
             r = scan_file(p, options)
             merged.findings.extend(r.findings)
             merged.files_scanned += r.files_scanned
+            merged.files_unrecognised += r.files_unrecognised
             merged.entries_scanned += r.entries_scanned
     merged.verdict = compute_verdict(
-        merged.findings, merged.files_scanned, options
+        merged.findings, merged.files_scanned, options,
+        merged.files_unrecognised,
     )
     merged.findings.sort(key=lambda f: (f.path, f.pointer, f.rule_id))
     return merged

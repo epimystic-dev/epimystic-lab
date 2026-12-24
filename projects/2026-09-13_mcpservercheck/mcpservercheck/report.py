@@ -4,8 +4,14 @@ import json
 from typing import List
 
 from . import __version__
-from .types import Finding, ScanResult, Severity
-from .verdict import compute_verdict, counts, effective_errors, exit_code_for
+from .types import Finding, ScanResult, Severity, Verdict
+from .verdict import (
+    compute_verdict,
+    counts,
+    effective_errors,
+    exit_code_for,
+    nothing_checked,
+)
 
 
 def _visible_findings(result: ScanResult, include_info: bool) -> List[Finding]:
@@ -43,7 +49,7 @@ def _visible(text: str) -> str:
 def format_text(result: ScanResult, strict: bool = False, include_info: bool = False) -> str:
     verdict = compute_verdict(result, strict=strict)
     high, medium, info = counts(result)
-    visible = _visible_findings(result, include_info)
+    visible = _visible_findings(result, include_info or strict)
     lines = [
         "verdict: " + verdict.value,
         (
@@ -68,6 +74,8 @@ def format_text(result: ScanResult, strict: bool = False, include_info: bool = F
         lines.append("  ERROR " + e)
     for note in result.incomplete:
         lines.append("  INCOMPLETE " + note)
+    if verdict == Verdict.UNKNOWN and nothing_checked(result):
+        lines.append("  UNKNOWN nothing was checked: " + nothing_checked(result))
     # Each line is one record; a newline inside a scanned path or a name
     # from the config is rendered as <U+000A> rather than forging a line.
     return "\n".join(_visible(line) for line in lines) + "\n"
@@ -91,7 +99,7 @@ def format_json(result: ScanResult, strict: bool = False, include_info: bool = F
     """
     verdict = compute_verdict(result, strict=strict)
     high, medium, info = counts(result)
-    visible = _visible_findings(result, include_info)
+    visible = _visible_findings(result, include_info or strict)
     # summary is authoritative over the full finding set regardless of
     # include_info, matching the convention used by the predecessor
     # converged tools: a CI consumer checking summary.total_findings
@@ -135,5 +143,6 @@ def format_json(result: ScanResult, strict: bool = False, include_info: bool = F
         "files_unparsed": result.files_unparsed,
         "unparsed": [path for path, _message in result.unparsed],
         "incomplete": list(result.incomplete),
+        "files_unrecognised": result.files_unrecognised,
     }
     return json.dumps(payload, sort_keys=True, indent=2) + "\n"

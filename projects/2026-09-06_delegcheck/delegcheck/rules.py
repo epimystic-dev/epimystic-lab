@@ -83,6 +83,24 @@ def _get_authorization(obj):
     return obj.get("authorization")
 
 
+_AUTH_KEYS = ("mode", "policy", "gate")
+_BLOCK_KEYS = ("credentials", "credential", "tools", "delegations", "authorization")
+
+
+def has_delegation(obj) -> bool:
+    """True if obj holds something that the rules judge, or only empty blocks for it."""
+    if not isinstance(obj, dict):
+        return False
+    for read in (_iter_credentials, _iter_tools, _iter_delegations):
+        if next(iter(read(obj)), None) is not None:
+            return True
+    auth = _get_authorization(obj)
+    if isinstance(auth, dict) and any(isinstance(auth.get(k), str) for k in _AUTH_KEYS):
+        return True
+    blocks = [obj[k] for k in _BLOCK_KEYS if k in obj]
+    return bool(blocks) and all(b in ([], {}) for b in blocks)
+
+
 _UNBOUNDED_SCOPES = {"*", "all", "any", "full", "unlimited", "wildcard"}
 _BEARER_TYPES = {"bearer", "oauth", "oauth2", "pat", "token", "api_key", "apikey"}
 

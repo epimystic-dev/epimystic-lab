@@ -60,8 +60,8 @@ the walker matches these file names by default: `settings.json`,
 | Flag | Effect |
 |---|---|
 | `--json` | Emit the structured report on stdout instead of text |
-| `--strict` | Escalate INFO findings to unhealthy; no files scanned becomes rc 2 |
-| `--include-info` | Show INFO findings (hidden by default) |
+| `--strict` | Show INFO findings and escalate them to unhealthy; an unknown verdict becomes rc 2 |
+| `--include-info` | Show INFO findings (hidden without this or `--strict`) |
 | `--disable CODE` | Turn off one rule; repeatable |
 | `--list-rules` | Print the rule registry and exit 0 |
 | `--max-files N` | Upper bound on files scanned (default 5000); files left out are reported |
@@ -74,9 +74,40 @@ the walker matches these file names by default: `settings.json`,
 |---|---|
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
-| 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a folder that cannot be listed, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule or file whose check crashed |
+| 1 | `unknown` - no matching file, no file that holds anything to judge (see below), or `--max-files` left files out; with `--strict` this is `unhealthy` |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a named file whose JSON is not an object, a folder that cannot be listed, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule or file whose check crashed |
 | 2 | A usage error, or an internal error: the run did not finish, and stderr says so in one line |
+
+### Files with nothing to judge
+
+A file has something to judge if it holds one of these:
+
+- `permissions` with a list of texts under `allow`, `ask` or `deny`, or with a
+  `defaultMode`
+- `mcpServers` with a server that is an object
+- `tools` or `approvals` as a list with an object in it
+- `startup_approvals`, `pre_approved_tools`, `initial_permissions` or `defaultAllow`
+  as a list with a text or an object in it
+
+A file whose blocks are all empty, such as `{"permissions": {}}` or `{"tools": []}`,
+counts too: nothing can be wrong in it. If no file that was read holds any of them,
+no rule had anything to judge, and the verdict is `unknown`. This happens with a
+mistyped key such as `permission`, and in a folder whose `settings.json` has only
+editor settings. The report says so on stderr:
+
+```
+$ approvchainlint typo.json
+approvchainlint: files=1 high=0 medium=0 info=0 errors=0
+approvchainlint: nothing was checked: no file that was read holds permissions, approvals, tools or MCP servers that the rules judge
+approvchainlint: verdict=unknown
+```
+
+One file with something to judge is enough for a verdict. The other files are only
+counted, in `files_unrecognised` in the JSON report. A file whose JSON is not an
+object is an error if it was named on the command line; in a folder scan it counts
+as a file with nothing to judge.
+
+### Output
 
 Findings go to **stdout**; summary lines, errors, and the verdict go
 to **stderr**, so `python -m approvchainlint --json p.json | jq` is
@@ -99,9 +130,9 @@ cannot crash a legacy console and cannot conceal the character.
 | AC-007 | MEDIUM | Tool labeled `read_only` / `type: read` / `mode: read` declares subprocess / shell / exec / eval / filesystem_write / write / network / net / http / fetch / run / execute capabilities |
 | AC-008 | MEDIUM | Duplicate approval keys with divergent policy fields (same tool name in `approvals[]` with different ttl_seconds / sticky / require_approval, or identical scopes in `permissions.allow`) |
 | AC-009 | MEDIUM | Post-approval install-hook capability (`on_load` / `on_activate` / `preinstall` / `postinstall` / `setup_hook` / `startup_command` / `boot_command` / `init_command`) without its own gate in `approvals[]` / `permissions.allow` |
-| AC-010 | INFO   | Delegator tool has no `audit_log` / `trace` / `record_effects` / `log_transitive` field, so transitive effects will not be recorded (hidden by default; visible with `--include-info`) |
-| AC-011 | INFO   | Tool has an approval-shape field but no `effects` / `capabilities` enumerating any of the six paper effect classes (hidden by default; visible with `--include-info`) |
-| AC-012 | INFO   | Pre-approved HIGH-effect tool listed at session start via `startup_approvals` / `pre_approved_tools` / `initial_permissions` / `defaultAllow` (hidden by default; visible with `--include-info`) |
+| AC-010 | INFO   | Delegator tool has no `audit_log` / `trace` / `record_effects` / `log_transitive` field, so transitive effects will not be recorded (hidden by default; visible with `--include-info` or `--strict`) |
+| AC-011 | INFO   | Tool has an approval-shape field but no `effects` / `capabilities` enumerating any of the six paper effect classes (hidden by default; visible with `--include-info` or `--strict`) |
+| AC-012 | INFO   | Pre-approved HIGH-effect tool listed at session start via `startup_approvals` / `pre_approved_tools` / `initial_permissions` / `defaultAllow` (hidden by default; visible with `--include-info` or `--strict`) |
 
 Split: **5 HIGH, 4 MEDIUM, 3 INFO**.
 
@@ -149,6 +180,19 @@ implementation of an approval-chain linter was read, vendored, or
 mirrored. The tool is an independent implementation and is not
 affiliated with or endorsed by any tool vendor, registry, or research
 group, including the authors of arXiv 2609.28586.
+
+## Changes in 0.3.1
+
+- If no file that was read holds anything to judge, the verdict is `unknown`
+  (exit 1), or `unhealthy` (exit 2) with `--strict`, and the report says why.
+  Before, it was `healthy`, for example after a mistyped key. A CI job that scans a
+  folder without an approval configuration on purpose has to allow exit 1.
+- A named file whose JSON is not an object is an error (exit 2). Before, it was
+  called healthy.
+- `--strict` shows the INFO findings, which decide the verdict there. Before, the
+  run failed without naming them.
+- The JSON report has a new key `files_unrecognised`: how many files were read but
+  hold nothing to judge.
 
 ## Changes in 0.3.0
 

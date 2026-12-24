@@ -54,6 +54,10 @@ def discover_paths(
 def scan_text(content: str, path: str, options: Options) -> ScanResult:
     """Scan one devcontainer.json string. ``path`` is the display label."""
     doc, err = load_text(content, path)
+    hint = "file could not be read as JSON / JSONC"
+    if err is None and not isinstance(doc, dict):
+        err = "the JSON is not an object"
+        hint = "this cannot be a devcontainer.json"
     if err is not None:
         return ScanResult(
             findings=[Finding(
@@ -62,7 +66,7 @@ def scan_text(content: str, path: str, options: Options) -> ScanResult:
                 message=err,
                 pointer="<root>",
                 path=path,
-                hint="file could not be read as JSON / JSONC",
+                hint=hint,
             )],
             files_scanned=1,
             verdict=Verdict.UNHEALTHY,

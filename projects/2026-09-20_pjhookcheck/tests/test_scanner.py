@@ -56,9 +56,14 @@ class TestDiscover(unittest.TestCase):
 
     def test_extra_glob(self):
         self._touch("weird.pkg.json", "{}")
+        self._touch("package.json")
         got = discover([self.tmp], ("*.pkg.json",), max_files=10)
-        # since the extra glob matches only the leaf, at minimum weird.pkg.json is found.
-        self.assertTrue(any(x.endswith("weird.pkg.json") for x in got))
+        # The pattern is added to the default; it does not replace it.
+        self.assertEqual([os.path.basename(x) for x in got], ["package.json", "weird.pkg.json"])
+
+    def test_a_named_file_is_kept_whatever_the_globs_are(self):
+        p = self._touch("package.json")
+        self.assertEqual(discover([p], ("*.pkg.json",), max_files=10), [p])
 
     def test_default_globs_constant(self):
         self.assertIn("package.json", DEFAULT_GLOBS)

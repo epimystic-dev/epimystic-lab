@@ -163,6 +163,18 @@ def _extract_entries(doc: Any) -> List[Tuple[str, dict]]:
     return []
 
 
+def holds_entries(doc: Any, entries: List[Tuple[str, dict]]) -> bool:
+    """True if the file holds a memory entry, or only empty lists for
+    them. ``doc`` and ``entries`` are what load_text() returned.
+    """
+    if entries or doc == []:
+        return True
+    if not isinstance(doc, dict):
+        return False
+    lists = [doc[key] for key in WRAPPER_KEYS if key in doc]
+    return bool(lists) and all(value == [] for value in lists)
+
+
 def _extract_from_list(items: list, wrapper: str) -> List[Tuple[str, dict]]:
     out: List[Tuple[str, dict]] = []
     prefix = wrapper + "[" if wrapper else "["
@@ -262,6 +274,7 @@ __all__ = [
     "REASONING_KEYS",
     "ID_KEYS",
     "load_text",
+    "holds_entries",
     "entry_content",
     "entry_source",
     "entry_role",
