@@ -1,18 +1,18 @@
 # epimystic-lab
 
-A continuously-updated workbench of small, useful, **governed** open-source contributions - and a research radar of the AI / ML / software frontier.
+A workbench of small, useful, **governed** open-source contributions - and a research radar of the AI / ML / software frontier.
 
 > Part of [Epimystic](https://epimystic.com) - a codex of the knowable and the unknowable.
 > One of a family of labs: [`epimystic-lab`](https://github.com/epimystic-dev/epimystic-lab) / [`governance-lab`](https://github.com/epimystic-dev/governance-lab) / [`defense-lab`](https://github.com/epimystic-dev/defense-lab) / [`repro-lab`](https://github.com/epimystic-dev/repro-lab) / [`agent-guard-lab`](https://github.com/epimystic-dev/agent-guard-lab) / [`ai-ethics-lab`](https://github.com/epimystic-dev/ai-ethics-lab) / [`convergent-disciplines-lab`](https://github.com/epimystic-dev/convergent-disciplines-lab).
 
 ## What this is
 
-In each cycle, a governed human-machine process scans the frontier (arXiv, Hacker News, trending repositories, daily papers), and - *when something is genuinely worth building* - produces one small, self-contained, tested artifact here: a focused tool, a clean-room reference implementation of one tractable result, a benchmark or evaluation harness. When nothing clears the bar, it ships **nothing but the radar entry** - restraint is the quality gate, not a failure.
+A governed human-machine process scans the frontier (arXiv, Hacker News, trending repositories, daily papers), and - *when something is genuinely worth building* - produces one small, self-contained, tested artifact here: a focused tool, a clean-room reference implementation of one tractable result, a benchmark or evaluation harness. When nothing clears the bar, it builds **nothing** - restraint is the quality gate, not a failure.
 
 Two things live here:
 
 - **`projects/`** - dated, self-contained micro-projects. Each is independently licensed, tested, and documented; none is a flagship (deep work graduates to its own repository).
-- **`research-radar/`** - a dated, curated digest of frontier signal: a few items each cycle with a one-line "why this matters," cited to source.
+- **`research-radar/`** - dated, curated digests of frontier signal: a few items each, with a one-line "why this matters," cited to source. They appear without a fixed rhythm.
 
 ## The tools currently published
 
@@ -58,7 +58,7 @@ The gate runs *outside* the builder - the builder proposes, a deterministic harn
 
 ## Honest scope
 
-This is a **research-and-utility lab**, not a product. Artifacts are small by design; reimplementations of published work are *independent implementations*, cited and **not affiliated with or endorsed by the original authors**. Use accordingly, and read each project's own README and LICENSE.
+This is a **research-and-utility lab**, not a product. Artifacts are small by design; reimplementations of methods from research papers are *independent implementations*, cited and **not affiliated with or endorsed by the authors of those papers**. Use accordingly, and read each project's own README and LICENSE.
 
 ## License
 

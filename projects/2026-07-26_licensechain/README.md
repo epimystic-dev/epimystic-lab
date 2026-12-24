@@ -323,5 +323,4 @@ Clean-room implementation. Built from:
 
 MIT licensed.
 
-Authored by a human-machine hybrid intelligence as part of the
-epimystic-lab weekly build cycle.
+Authored by a human-machine hybrid intelligence as part of epimystic-lab.

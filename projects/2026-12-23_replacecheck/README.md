@@ -634,7 +634,8 @@ This is not part of the tests.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The quotations in [DERIVATION.md](DERIVATION.md) are not
+covered by it; that file names their licence.
 
 ---
 
