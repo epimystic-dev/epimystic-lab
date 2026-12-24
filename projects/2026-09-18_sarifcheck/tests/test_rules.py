@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import unittest
 
+from sarifcheck.limits import ALL_LIMITS
 from sarifcheck.rules import ALL_RULES, RULES_BY_ID, resolve_rule_reference
 from sarifcheck.parse import build_index
 from sarifcheck.types import Profile, Severity
@@ -861,6 +862,27 @@ class Srf016HardLimitTests(unittest.TestCase):
         message = messages_for(scan_doc(doc), "SRF-016")[0]
         self.assertIn("https://docs.github.com/", message)
         self.assertIn("2026-09-18", message)
+
+    def test_message_names_the_limit_that_the_user_set(self):
+        doc = base_doc()
+        base_run(doc)["results"] = [base_result(doc)] * 3
+        base_rule(doc)["properties"] = {"tags": ["t"] * 3}
+        base_result(doc)["locations"] *= 3
+        base_result(doc)["codeFlows"] = [
+            {"threadFlows": [{"locations": [{"location": {}}] * 3}]}]
+        doc["runs"] = [base_run(doc)] * 3
+        for limit in ALL_LIMITS:
+            value = 0 if limit.name == "max_rules_per_run" else 2
+            with self.subTest(limit=limit.name):
+                found = [f.message for f in scan_doc(doc, limits={limit.name: value}).findings
+                         if limit.name + "=" in f.message]
+                self.assertTrue(found)
+                for message in found:
+                    self.assertIn(
+                        "over %s=%d (%s; set by the user)" % (limit.name, value, limit.kind),
+                        message)
+                    self.assertNotIn("https://", message)
+                    self.assertNotIn("=" + str(limit.value), message)
 
     def test_override_raises_the_ceiling(self):
         doc = base_doc()

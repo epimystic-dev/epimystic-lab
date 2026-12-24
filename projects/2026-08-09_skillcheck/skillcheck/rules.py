@@ -186,7 +186,9 @@ def evaluate_text(text: str, path: str) -> List[Finding]:
     findings: List[Finding] = []
     for pattern in PATTERNS:
         for m in pattern.regex.finditer(text):
-            line, col = _pos_to_line_col(text, m.start())
+            # A pattern that allows indentation can start on an empty line above.
+            start = m.end() - len(m.group().lstrip())
+            line, col = _pos_to_line_col(text, start)
             findings.append(
                 Finding(
                     rule_id=pattern.rule_id,
@@ -194,7 +196,7 @@ def evaluate_text(text: str, path: str) -> List[Finding]:
                     file=path,
                     line=line,
                     column=col,
-                    excerpt=_excerpt(text, m.start(), m.end()),
+                    excerpt=_excerpt(text, start, m.end()),
                     message=pattern.message,
                 )
             )

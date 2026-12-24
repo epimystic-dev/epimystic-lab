@@ -153,28 +153,50 @@ crash a legacy console and cannot conceal the character it is flagging.
 
 ## JSON output shape
 
-```
+`skillcheck --json tests/fixtures/shell_skill` prints this, here with a shorter
+path of the file:
+
+```json
 {
-  "verdict": "unsafe",
-  "files_scanned": ["/repo/SKILL.md"],
   "errors": [],
-  "incomplete": [],
+  "files_scanned": [
+    "/path/to/tests/fixtures/shell_skill/SKILL.md"
+  ],
   "findings": [
     {
-      "rule_id": "SKILLCHECK-001",
-      "severity": "critical",
-      "file": "/repo/SKILL.md",
-      "line": 8,
       "column": 6,
       "excerpt": "sudo rm -rf /var/tmp/workspace",
-      "message": "destructive shell command that can irreversibly delete or overwrite data"
+      "file": "/path/to/tests/fixtures/shell_skill/SKILL.md",
+      "line": 13,
+      "message": "destructive shell command that can irreversibly delete or overwrite data",
+      "rule_id": "SKILLCHECK-001",
+      "severity": "critical"
+    },
+    {
+      "column": 1,
+      "excerpt": "sudo rm -rf /var/tmp/workspace",
+      "file": "/path/to/tests/fixtures/shell_skill/SKILL.md",
+      "line": 13,
+      "message": "privilege-escalation invocation",
+      "rule_id": "SKILLCHECK-002",
+      "severity": "high"
     }
   ],
+  "incomplete": [],
+  "source": "tests/fixtures/shell_skill",
   "summary": {
-    "total_findings": 1,
+    "by_severity": {
+      "critical": 1,
+      "high": 1,
+      "info": 0,
+      "medium": 0
+    },
     "files_scanned": 1,
-    "by_severity": {"critical": 1, "high": 0, "medium": 0, "info": 0}
-  }
+    "total_findings": 2
+  },
+  "tool": "skillcheck",
+  "verdict": "unsafe",
+  "version": "0.5.1"
 }
 ```
 
@@ -300,6 +322,15 @@ typical YAML-frontmatter conventions for capability declarations in
 mature open-source agent-tool projects.
 
 Produced by a human-machine hybrid intelligence, under maker-checker.
+
+## Changes in 0.5.1
+
+- A finding names the place where the command or the marker starts. Before,
+  `sudo`, `doas` or `su -` at the start of a line was reported at the end of the
+  line before, and `SYSTEM:` or `<system>` below an empty line at the empty line.
+  In the middle of a line the column was one too low for `sudo`, `doas` and
+  `su -`, and for an indented marker it was 1. The rules find the same texts as
+  before.
 
 ## Changes in 0.5.0
 

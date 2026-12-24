@@ -49,6 +49,12 @@ class LineMode(unittest.TestCase):
         )
         self.assertEqual(c, [])
 
+    def test_max_diffs_below_1_is_refused(self):
+        for key in (None, "id"):
+            for limit in (0, -1):
+                with self.subTest(key=key, limit=limit), self.assertRaises(ValueError):
+                    run('{"id":1}\n', '{"id":2}\n', key=key, max_diffs=limit)
+
     def test_max_diffs_truncates(self):
         base = '{"a":1}\n{"b":1}\n{"c":1}\n'
         cand = '{"a":9}\n{"b":9}\n{"c":9}\n'

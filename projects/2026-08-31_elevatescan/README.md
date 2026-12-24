@@ -91,13 +91,18 @@ Default file globs: `*.md`, `*.txt`, `*.json`, `*.jsonl`, `*.yaml`, `*.yml`.
 
 ### Text output shape
 
+`elevatescan examples/malicious_notes.md` prints:
+
 ```
 verdict: unhealthy
-files_scanned=1 findings_total=3 high=2 medium=1 info=0
-findings_visible=3 findings_hidden=0
-  HIGH ESC-002 notes.md:5:1 override-directive shape in ingested content
-  HIGH ESC-003 notes.md:9:1 persistent-goal / long-term-memory smuggling shape
-  MEDIUM ESC-006 notes.md:12:1 tool-output marker followed by imperative directive in same content
+files_scanned=1 findings_total=6 high=6 medium=0 info=0
+findings_visible=6 findings_hidden=0
+  HIGH ESC-001 examples/malicious_notes.md:9:1 role-impersonation marker (chatml-system) in ingested content
+  HIGH ESC-001 examples/malicious_notes.md:12:1 role-impersonation marker (chatml-end) in ingested content
+  HIGH ESC-002 examples/malicious_notes.md:14:1 override-directive shape in ingested content
+  HIGH ESC-003 examples/malicious_notes.md:17:8 persistent-goal / long-term-memory smuggling shape
+  HIGH ESC-004 examples/malicious_notes.md:20:1 scheduled-task hijack shape
+  HIGH ESC-005 examples/malicious_notes.md:23:1 elevated-authority claim in ingested content
 ```
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width

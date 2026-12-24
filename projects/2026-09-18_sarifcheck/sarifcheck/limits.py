@@ -126,11 +126,14 @@ def limit_by_name(name: str) -> Optional[Limit]:
     return None
 
 
-def describe(name: str) -> str:
-    """One-line provenance string used inside finding messages."""
+def describe(name: str, value: int) -> str:
+    """The limit in force and where it comes from, for finding messages."""
     limit = limit_by_name(name)
     if limit is None:
         return name + " (no provenance on record)"
+    if value != limit.value:
+        # The date and the link belong to the built-in number only.
+        return name + "=" + str(value) + " (" + limit.kind + "; set by the user)"
     return (
         name + "=" + str(limit.value) + " (" + limit.kind + "; documented "
         + limit.retrieved + " at " + limit.source_url + ")"

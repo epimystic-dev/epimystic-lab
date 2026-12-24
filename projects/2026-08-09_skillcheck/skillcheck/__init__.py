@@ -12,7 +12,7 @@ Zero dependencies. Python stdlib only.
 # during module load without a circular-import hazard (report is itself
 # imported from this __init__). Matches the aicontribcheck 0.3.0
 # convergence pattern.
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 from skillcheck.verdict import Verdict, Severity, Finding, Report
 from skillcheck.patterns import PATTERNS, Pattern

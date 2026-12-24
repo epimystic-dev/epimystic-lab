@@ -83,7 +83,7 @@ report cannot crash a legacy console and cannot conceal the character.
 |---|---|---|
 | SRF-001 | HIGH | `version` is absent or is not `2.1.0` |
 | SRF-002 | HIGH | `version` names a superseded or pre-release SARIF version |
-| SRF-003 | MEDIUM | `$schema` is absent or does not name a known SARIF 2.1.0 schema URL |
+| SRF-003 | MEDIUM / HIGH / INFO | `$schema` is absent or is no SARIF schema URL (MEDIUM), names another SARIF version (HIGH), or mentions SARIF without a known 2.1.0 file name and may be a mirror (INFO) |
 | SRF-004 | HIGH | A result `artifactLocation.uri` is an absolute filesystem path, a `file:` URI, a drive letter, or a UNC path |
 | SRF-005 | HIGH | An `artifactLocation.uri` is not a valid URI reference (backslash separator, raw space, malformed percent-escape) |
 | SRF-006 | MEDIUM | A result message text contains a host-layout path shape |
@@ -93,7 +93,7 @@ report cannot crash a legacy console and cannot conceal the character.
 | SRF-010 | INFO | A run carries no rule metadata at all, so reference integrity is not checkable |
 | SRF-011 | HIGH | A `ruleIndex` is out of range or disagrees with its `ruleId` |
 | SRF-012 | HIGH | A result has no resolvable message (no `message.text`, and no `message.id` resolving into the rule's `messageStrings`) |
-| SRF-013 | MEDIUM | A result has an absent or empty `locations[]` |
+| SRF-013 | MEDIUM / INFO | A result has an absent or empty `locations[]`. INFO if its `kind` is set and is not `fail` |
 | SRF-014 | HIGH | A region line or column is zero or negative. SARIF regions are 1-based |
 | SRF-015 | HIGH | `kind` is not `fail` but `level` is set to something other than `none` |
 | SRF-016 | HIGH | A documented hard ingest ceiling is exceeded |
@@ -124,6 +124,11 @@ the URL it came from:
 If your consumer differs, override rather than forking:
 
     python -m sarifcheck results.sarif --limit max_results_per_run=5000
+
+A finding then names your limit and says that the user set it. The message for a run
+with three results and `--limit max_results_per_run=2`:
+
+    run holds 3 results, over max_results_per_run=2 (hard; set by the user)
 
 ## Honest scope
 
@@ -188,6 +193,14 @@ scanner or platform named above.
 ## Tests
 
     python -m unittest discover -s tests
+
+## Changes in 0.3.1
+
+- If a limit was changed with `--limit` or `--limits-file`, the messages of SRF-016,
+  SRF-017 and SRF-023 name the changed limit and say that the user set it. Before, they
+  named the built-in number with its date and link.
+- `--list-rules` says when SRF-003 and SRF-013 have another severity than the one
+  listed. The severities themselves are unchanged.
 
 ## Changes in 0.3.0
 

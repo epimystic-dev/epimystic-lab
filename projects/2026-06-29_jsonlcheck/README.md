@@ -58,7 +58,7 @@ python -m jsonlcheck [paths...] [flags]
 | `--allow-duplicate-keys` | Permit duplicate keys in objects. |
 | `--allow-control-chars` | Permit literal `U+0000`-`U+001F` inside strings. |
 | `--no-final-newline-check` | Don't warn on missing trailing newline. |
-| `--max-issues N` | Stop emitting issues after `N` (per file). |
+| `--max-issues N` | Stop emitting issues after `N` (per file). `0` means no limit. |
 | `--quiet` | Suppress per-issue output; only set the exit code. |
 
 **Exit codes:** `0` (clean or warnings only), `1` (one or more errors),
@@ -103,6 +103,10 @@ for issue in check_path("dataset.jsonl", options=Options(homogeneous=True)):
         print(issue.format("dataset.jsonl"))
 ```
 
+`check_stream` takes an open stream. Open it in binary mode: in text mode, Python
+decodes many lines at once, so the check ends at the first byte that is not valid
+UTF-8, and its line is not known.
+
 Each `Issue` has: `line` (1-based), `column` (1-based or `None`), `code`
 (stable string id), `message`, `severity`.
 
@@ -114,6 +118,9 @@ Each `Issue` has: `line` (1-based), `column` (1-based or `None`), `code`
   parsed lines into `jsonschema` or `pydantic`.
 - **Encoding is assumed to be UTF-8** (per RFC 7464 §3). Files in another
   encoding need to be transcoded first; this tool will not autodetect.
+  A byte that is not valid UTF-8 is an error of its line (code `encoding-error`)
+  at the column of that byte. The rest of that line is not checked; all other
+  lines are.
 - **Nesting:** a line nested deeper than 256 levels is an error (code
   `nesting-depth`) and is not parsed. There is no flag to turn this off.
 - **Line terminators recognized:** LF and CRLF. A bare CR is treated as part
@@ -133,6 +140,16 @@ python -m unittest discover -s tests
 ```
 
 The tests have no external dependencies.
+
+## Changes in 0.2.1
+
+- A byte that is not valid UTF-8 is reported on its own line, with its column, and
+  all other lines are checked. Before, the check ended there without saying so, and
+  the line number could be too low. A file in another encoding can now give many
+  errors instead of one.
+- Standard input is read as UTF-8 on every system. Before, it was decoded with the
+  encoding that Python had chosen for it.
+- A lone carriage return does not end a line, as documented. Before, it did.
 
 ## Changes in 0.2.0
 

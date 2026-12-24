@@ -97,31 +97,43 @@ Rules 002 and 004 are mutually exclusive by construction:
 ## Machine-readable output
 
 ```
-oraclecheck --json tests/
+oraclecheck --json tests/fixtures/mock
 ```
 
-produces (example):
+produces:
 
 ```json
 {
   "errors": [],
-  "exit_code": 2,
+  "exit_code": 1,
   "files_errored": 0,
-  "files_scanned": 3,
+  "files_scanned": 1,
   "findings": [
     {
       "column": 8,
-      "line": 22,
-      "message": "expected value 'expected' was assigned from a call to the SUT ('mymod') on line 21; both sides flow from the same code with identical arguments",
-      "path": "tests/test_mymod.py",
-      "rule_id": "ORACLE-002",
-      "severity": "HIGH"
+      "line": 14,
+      "message": "mock-echoes-input: assertion compares against an expression identical to a mock's return_value; the SUT is exercising only the mock, not real logic",
+      "path": "tests/fixtures/mock/test_mock.py",
+      "rule_id": "ORACLE-008",
+      "severity": "MEDIUM"
     }
   ],
   "findings_total": 1,
   "findings_visible": 1,
   "incomplete": [],
-  "verdict": "unhealthy"
+  "source": "tests/fixtures/mock",
+  "summary": {
+    "by_severity": {
+      "HIGH": 0,
+      "INFO": 0,
+      "MEDIUM": 1
+    },
+    "files_scanned": 1,
+    "total_findings": 1
+  },
+  "tool": "oraclecheck",
+  "verdict": "needs-attention",
+  "version": "0.5.0"
 }
 ```
 

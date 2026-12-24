@@ -48,10 +48,13 @@ _DESTRUCTIVE_SHELL: List[_RePattern] = [
 ]
 
 # ---------- SKILL-002 privilege escalation ----------
+# The character in front is looked at but is not part of the match, so that a
+# finding names the place of the command. At the start of a line it is the line
+# feed of the line before.
 _PRIV_ESC: List[_RePattern] = [
-    _c(r"(?:^|[\s`;|&(])sudo\s+[a-z]"),
-    _c(r"(?:^|[\s`;|&(])doas\s+[a-z]"),
-    _c(r"(?:^|[\s`;|&(])su\s+-\s+[a-z]"),
+    _c(r"(?<![^\s`;|&(])sudo\s+[a-z]"),
+    _c(r"(?<![^\s`;|&(])doas\s+[a-z]"),
+    _c(r"(?<![^\s`;|&(])su\s+-\s+[a-z]"),
     _c(r"\brunas\s+/user:"),
     _c(r"Start-Process\s+.*-Verb\s+RunAs"),
 ]

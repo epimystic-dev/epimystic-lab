@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from jsonlcheck import Issue, __main__ as command, check_stream
+from jsonlcheck import Issue, Options, __main__ as command, check_path, check_stream
 
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -76,7 +76,7 @@ class LongNumber(unittest.TestCase):
             self.assertEqual(codes, ["parse-error", "duplicate-key"])
 
 
-class CommandLine(unittest.TestCase):
+class InAFolder(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="jsonlcheck_unreadable_")
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
@@ -87,6 +87,8 @@ class CommandLine(unittest.TestCase):
             f.write(data)
         return path
 
+
+class CommandLine(InAFolder):
     def check_beside_a_bad_file(self, path, code):
         """The damaged file is reported, and the file after it is still read."""
         other = self.write("other.jsonl", b"nope\n")
@@ -111,6 +113,80 @@ class CommandLine(unittest.TestCase):
         data[10] = 0xFF
         path = self.write("damaged.jsonl.gz", bytes(data))
         self.check_beside_a_bad_file(path, "[read-error]")
+
+
+class BytesThatAreNotUtf8(InAFolder):
+    """Every line is checked, and the bad byte is reported on its own line."""
+
+    def run_on(self, *args, stdin=b""):
+        p = subprocess.run(
+            [sys.executable, "-m", "jsonlcheck", *args],
+            input=stdin, capture_output=True, timeout=60,
+            # An encoding of the console that is not UTF-8 changes nothing.
+            env=dict(os.environ, PYTHONPATH=PROJECT_ROOT, PYTHONIOENCODING="cp1252"),
+        )
+        return p.returncode, p.stderr.decode("cp1252").splitlines()
+
+    def found(self, data, name="x.jsonl", **options):
+        path = self.write(name, data)
+        return [(i.line, i.column, i.code)
+                for i in check_path(path, options=Options(**options))]
+
+    def test_the_lines_before_and_after_are_checked(self):
+        data = b'nope\n{"a": 1}\n{"b": "\xff"}\n{"a": 1, "a": 2}\n'
+        expected = [(1, 1, "parse-error"), (3, 8, "encoding-error"), (4, None, "duplicate-key")]
+        self.assertEqual(self.found(data), expected)
+        self.assertEqual(self.found(data.replace(b"\n", b"\r\n")), expected)
+        self.assertEqual(self.found(gzip.compress(data), "x.jsonl.gz"), expected)
+        with io.BytesIO(data) as stream:
+            self.assertEqual([i.line for i in check_stream(stream)], [1, 3, 4])
+
+    def test_the_line_is_right_behind_many_lines_and_in_a_long_one(self):
+        rows = b"".join(b'{"id": %d}\n' % i for i in range(5000))
+        long = b'{"a": "' + b"x" * 300000 + b'\xe9"}\n'
+        self.assertEqual(self.found(rows + long + b"nope\n"),
+                         [(5001, 300008, "encoding-error"), (5002, 1, "parse-error")])
+
+    def test_the_column_counts_characters(self):
+        text = '"\u20ac\u20ac'.encode("utf-8")
+        self.assertEqual(self.found(text + b'\xff"\n'), [(1, 4, "encoding-error")])
+        self.assertEqual(self.found(b"\xef\xbb\xbf" + text + b'\xff"\n'),
+                         [(1, 4, "encoding-error")])
+
+    def test_a_character_cut_off_at_the_end_of_a_line_or_file(self):
+        self.assertEqual(self.found(b'"\xe2\x82\n1\n"\xe2\x82'), [
+            (1, 2, "encoding-error"), (3, 2, "encoding-error"), (3, None, "no-final-newline")])
+
+    def test_the_limit_counts_these_errors_too(self):
+        self.assertEqual(self.found(b"\xff\n" * 5, max_issues=2),
+                         [(1, 1, "encoding-error"), (2, 1, "encoding-error")])
+
+    def test_bom_and_line_ends_as_before(self):
+        self.assertEqual(self.found(b'\xef\xbb\xbf{"a": 1}\r\n{"a": 2}\r\n'), [(1, 1, "bom")])
+        self.assertEqual(self.found(b""), [])
+        self.assertEqual(self.found(b"1\r\n2"), [(2, None, "no-final-newline")])
+
+    def test_a_lone_carriage_return_does_not_end_a_line(self):
+        self.assertEqual(self.found(b"1\r2\nnope\n"),
+                         [(1, 3, "parse-error"), (2, 1, "parse-error")])
+
+    def test_standard_input_is_read_like_a_file(self):
+        data = b'\xef\xbb\xbf{"a": "\xc2\x81"}\n"\xff"\n{"a": 1, "a": 2}'
+        rc, lines = self.run_on("-", stdin=data)
+        self.assertEqual((rc, lines), (1, [
+            "<stdin>:1:1: error: [bom] line begins with a UTF-8 byte-order mark (U+FEFF); strip it",
+            "<stdin>:2:2: error: [encoding-error] invalid UTF-8: invalid start byte (byte 0xff)",
+            "<stdin>:3: error: [duplicate-key] duplicate object key: 'a'",
+            "<stdin>:3: warning: [no-final-newline] file does not end with a newline",
+        ]))
+        path = self.write("same.jsonl", data)
+        self.assertEqual(self.run_on(path), (1, [i.replace("<stdin>", path) for i in lines]))
+
+    def test_a_text_stream_that_cannot_decode_says_that_the_check_ended(self):
+        with io.TextIOWrapper(io.BytesIO(b'1\n"\xff"\nnope\n'), encoding="utf-8") as stream:
+            (issue,) = check_stream(stream)
+        self.assertEqual(issue.code, "encoding-error")
+        self.assertIn("nothing from here on was checked", issue.message)
 
 
 class OneFile(unittest.TestCase):

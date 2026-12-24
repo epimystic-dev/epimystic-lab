@@ -47,6 +47,15 @@ class ListRulesTests(unittest.TestCase):
         self.assertIn("[ingest]", out)
         self.assertIn("[hygiene]", out)
 
+    def test_list_rules_names_the_other_severities_of_a_rule(self):
+        _rc, out, _err = run_cli(["--list-rules"])
+        lines = dict((line.split(" ")[0], line) for line in out.splitlines())
+        for rule_id, severity, others in (("SRF-003", "MEDIUM", ("HIGH", "INFO")),
+                                          ("SRF-013", "MEDIUM", ("INFO",))):
+            self.assertTrue(lines[rule_id].startswith(rule_id + " " + severity + " "))
+            for other in others:
+                self.assertIn(other + " if", lines[rule_id])
+
     def test_list_rules_goes_to_stdout(self):
         _rc, out, err = run_cli(["--list-rules"])
         self.assertIn("SRF-001", out)

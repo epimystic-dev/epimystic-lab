@@ -51,25 +51,31 @@ jsonldiff baseline.jsonl candidate.jsonl \
 jsonldiff baseline.jsonl candidate.jsonl --max-diffs 20
 ```
 
+`--max-diffs` takes a whole number, 1 or more. An invalid line counts as a
+difference. The run ends at the last difference it reports: lines that were not
+read by then are not checked, so an invalid line among them does not give exit
+code 2.
+
 Exit codes:
 
 * `0` -- clean run (also the default when differences exist and `--exit-code`
   is not passed, so you can pipe the output without the script failing);
 * `1` -- differences found *and* `--exit-code` was requested;
-* `2` -- I/O or internal error, or a line somewhere in either file that is not
+* `2` -- usage, I/O or internal error, or a line somewhere in either file that is not
   valid UTF-8, not valid JSON, or nested deeper than 256 levels. The other lines
   are still compared.
 
 ## What a difference looks like
 
-Text output:
+Text output, here for two files that differ in the lines 12, 20, 25 and 30:
 
 ```
-line 12  metrics.accuracy: 0.75 -> 0.82
-line 12  latency_ms: 120 -> 130
-line 20  + status: "completed"
-line 25  - deprecated_field: true
-line 30  MISSING in candidate (baseline: {"id":"x","v":1})
+jsonldiff: 5 difference(s)
+  line 12  metrics.accuracy: 0.75 -> 0.82
+  line 12  latency_ms: 120 -> 130
+  line 20  + status: "completed"
+  line 25  - deprecated_field: true
+  line 30  MISSING in candidate (baseline: {"id": "x", "v": 1})
 ```
 
 In the text output, hidden characters render as `<U+XXXX>` (a zero-width
@@ -77,12 +83,14 @@ space in a value or key name prints as `<U+200B>`), so the report cannot
 crash a legacy console and cannot conceal a difference made of an invisible
 character.
 
-JSON output (one record per line):
+JSON output for the same two files (one record per line):
 
 ```json
-{"kind":"changed","position":12,"path":"metrics.accuracy","baseline":0.75,"candidate":0.82}
-{"kind":"added","position":20,"path":"status","candidate":"completed"}
-{"kind":"missing_in_candidate","position":30,"baseline":{"id":"x","v":1}}
+{"kind": "changed", "position": 12, "path": "metrics.accuracy", "baseline": 0.75, "candidate": 0.82}
+{"kind": "changed", "position": 12, "path": "latency_ms", "baseline": 120, "candidate": 130}
+{"kind": "added", "position": 20, "path": "status", "candidate": "completed"}
+{"kind": "removed", "position": 25, "path": "deprecated_field", "baseline": true}
+{"kind": "missing_in_candidate", "position": 30, "baseline": {"id": "x", "v": 1}, "candidate": null}
 ```
 
 ## Example
@@ -165,8 +173,9 @@ with open("a.jsonl", "rb") as a, open("b.jsonl", "rb") as b:
   different keys, `1` and `1.0` are one, and so are `[1]` and `[1.0]`. Messages
   show a key in its JSON spelling.
 * **Key mode** buffers the *baseline* into memory (one entry per record) and
-  streams the candidate. For very large baselines pass `--max-diffs` to bail
-  out early or split the input.
+  streams the candidate. `--max-diffs` does not help with a very large baseline,
+  because the baseline is read before the first record is compared; split the
+  input instead.
 
 ## Scope, honestly
 
@@ -180,6 +189,12 @@ rule. Not an unordered-set comparator. Not a merge tool.
 **Trade-off.** The engine walks both records fully; for records of ~10^4
 keys the diff cost is proportional. If you routinely diff single JSONL rows
 with millions of nested keys, you want a purpose-built structural diff.
+
+## Changes in 0.2.1
+
+* `--max-diffs` with a number below 1 is a usage error (exit 2), and in the library
+  `max_diffs` below 1 is a `ValueError`. Before, files that differ were reported as
+  `no differences` with exit code 0.
 
 ## Changes in 0.2.0
 

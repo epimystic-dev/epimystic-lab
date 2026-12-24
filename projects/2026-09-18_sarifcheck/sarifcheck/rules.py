@@ -121,6 +121,10 @@ def _limit(ctx: RuleContext, name: str) -> int:
     return fallback.value if fallback is not None else 0
 
 
+def _describe_limit(ctx: RuleContext, name: str) -> str:
+    return limits_mod.describe(name, _limit(ctx, name))
+
+
 # ---------------------------------------------------------------------------
 # rule-reference resolution (all three spec-legal forms)
 # ---------------------------------------------------------------------------
@@ -834,7 +838,7 @@ def _ceiling_findings(ctx: RuleContext, rule: Rule, hard: bool) -> List[Finding]
         out.append(_emit(
             rule, ctx, "runs",
             "file holds " + str(len(runs)) + " runs, over "
-            + limits_mod.describe("max_runs_per_file"),
+            + _describe_limit(ctx, "max_runs_per_file"),
         ))
     for run_pos, run in enumerate(runs):
         run_index = ctx.index.runs[run_pos]
@@ -844,7 +848,7 @@ def _ceiling_findings(ctx: RuleContext, rule: Rule, hard: bool) -> List[Finding]
             out.append(_emit(
                 rule, ctx, "runs[" + str(run_pos) + "].results",
                 "run holds " + str(len(results)) + " results, over "
-                + limits_mod.describe(results_limit),
+                + _describe_limit(ctx, results_limit),
                 run_index=run_pos,
             ))
         if hard:
@@ -854,7 +858,7 @@ def _ceiling_findings(ctx: RuleContext, rule: Rule, hard: bool) -> List[Finding]
                     rule, ctx, "runs[" + str(run_pos) + "].tool.driver.rules",
                     "run holds " + str(rule_total) + " rule descriptors across "
                     "driver and extensions, over "
-                    + limits_mod.describe("max_rules_per_run"),
+                    + _describe_limit(ctx, "max_rules_per_run"),
                     run_index=run_pos,
                 ))
         for rule_pos, descriptor in enumerate(run_index.rules):
@@ -870,7 +874,7 @@ def _ceiling_findings(ctx: RuleContext, rule: Rule, hard: bool) -> List[Finding]
                 out.append(_emit(
                     rule, ctx, where,
                     "rule descriptor carries " + str(tags) + " tags, over "
-                    + limits_mod.describe(tag_limit),
+                    + _describe_limit(ctx, tag_limit),
                     run_index=run_pos,
                 ))
         for result_pos, result in enumerate(results):
@@ -883,7 +887,7 @@ def _ceiling_findings(ctx: RuleContext, rule: Rule, hard: bool) -> List[Finding]
                     rule, ctx,
                     "runs[" + str(run_pos) + "].results[" + str(result_pos) + "].locations",
                     "result carries " + str(len(locations)) + " locations, over "
-                    + limits_mod.describe(loc_limit),
+                    + _describe_limit(ctx, loc_limit),
                     run_index=run_pos, result_index=result_pos,
                 ))
             flow_total = count_threadflow_locations(result)
@@ -899,7 +903,7 @@ def _ceiling_findings(ctx: RuleContext, rule: Rule, hard: bool) -> List[Finding]
                     "runs[" + str(run_pos) + "].results[" + str(result_pos) + "].codeFlows",
                     "result carries " + str(flow_total) + " thread flow locations "
                     "summed across every codeFlow, over "
-                    + limits_mod.describe(flow_limit),
+                    + _describe_limit(ctx, flow_limit),
                     run_index=run_pos, result_index=result_pos,
                 ))
     return out
@@ -1134,7 +1138,7 @@ def _rule_023_compressed_size(ctx: RuleContext) -> List[Finding]:
         _RULE_023, ctx, "",
         "gzip-compressed size is " + str(ctx.compressed_bytes) + " bytes (raw "
         + str(ctx.raw_bytes) + " bytes), over "
-        + limits_mod.describe("max_compressed_bytes")
+        + _describe_limit(ctx, "max_compressed_bytes")
         + ". The documented ceiling is on the compressed payload, so sarifcheck "
         "compresses the file rather than guessing from the raw size",
     )]
@@ -1321,7 +1325,8 @@ _RULE_002 = Rule(
 )
 _RULE_003 = Rule(
     "SRF-003", Severity.MEDIUM, Profile.INGEST,
-    "$schema is absent or does not name the SARIF 2.1.0 schema",
+    "$schema is absent or does not name the SARIF 2.1.0 schema "
+    "(HIGH if it names another version, INFO if it may be a mirror)",
     "$schema is NOT required by the OASIS specification; it is on the "
     "documented ingest required-property list. Absent reports MEDIUM, a "
     "different SARIF major/minor reports HIGH, and an unrecognised but "
@@ -1418,7 +1423,8 @@ _RULE_012 = Rule(
 )
 _RULE_013 = Rule(
     "SRF-013", Severity.MEDIUM, Profile.INGEST,
-    "result has an absent or empty locations[]",
+    "result has an absent or empty locations[] "
+    "(INFO if its kind is set and is not fail)",
     "Repository-level and tool-wide results with no location are spec-legal; "
     "the documented ingest rejects them for a kind=fail result. Reported at "
     "INFO when result.kind marks a non-location finding.",

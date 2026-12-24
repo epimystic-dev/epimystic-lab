@@ -71,7 +71,10 @@ def _main(argv: Sequence[str] | None = None) -> int:
     any_error = False
     for path in paths:
         if path == "-":
-            issues = check_stream(sys.stdin, options=opts)
+            # The bytes, so that stdin is read as UTF-8 like a file. A caller may
+            # have replaced sys.stdin with a text stream that has no buffer.
+            stdin = getattr(sys.stdin, "buffer", sys.stdin)
+            issues = check_stream(stdin, options=opts)
             label = "<stdin>"
         else:
             issues = check_path(path, options=opts)

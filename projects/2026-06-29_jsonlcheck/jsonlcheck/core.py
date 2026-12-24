@@ -35,7 +35,7 @@ import os
 import zlib
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import IO, Iterable, Iterator, List, Optional, Sequence, Union
+from typing import IO, BinaryIO, Iterable, Iterator, List, Optional, Sequence, Union
 
 from ._jsonguard import MAX_DEPTH, check_depth
 
@@ -135,12 +135,12 @@ def _find_unescaped_control(raw: str) -> Optional[int]:
 
 # ---------- line iterator ----------
 
-def _open_text(path: PathLike) -> IO[str]:
-    """Open a path for line-by-line text reading, auto-detecting gzip."""
+def _open_binary(path: PathLike) -> BinaryIO:
+    """Open a path for reading lines of bytes, auto-detecting gzip."""
     p = os.fspath(path)
     if p.endswith(".gz"):
-        return gzip.open(p, "rt", encoding="utf-8", newline="")
-    return open(p, "rt", encoding="utf-8", newline="")
+        return gzip.open(p, "rb")
+    return open(p, "rb")
 
 
 class _ReadError(Exception):
@@ -153,27 +153,27 @@ class _ReadError(Exception):
         self.code = code
 
 
-def iter_lines(stream: IO[str]) -> Iterator[tuple]:
+def iter_lines(stream: Union[IO[str], IO[bytes]]) -> Iterator[tuple]:
     """Yield (lineno, raw_line_without_terminator, ended_with_newline) tuples.
-    The reader treats only LF and CRLF as line terminators. A final line with
-    no terminator is yielded with ended_with_newline=False.
+    The line is bytes if the stream is binary. A final line with no terminator
+    is yielded with ended_with_newline=False. In a binary stream only LF and
+    CRLF end a line; a text stream splits lines as it was opened to do.
 
-    Raises ``_ReadError`` if the underlying stream fails (invalid UTF-8,
-    truncated gzip, I/O error). The lineno on the exception is the number of
-    lines successfully yielded so the caller can report a useful location."""
+    Raises ``_ReadError`` if the underlying stream fails (truncated gzip, I/O
+    error, invalid UTF-8 in a text stream). The lineno on the exception is the
+    number of the line after the last one yielded."""
     lineno = 0
     while True:
         try:
             raw = stream.readline()
         except UnicodeDecodeError as exc:
-            # We opened the file with encoding="utf-8"; invalid bytes surface
-            # here rather than at open. Report the byte offset within the
-            # failing chunk (start relative to the current buffer).
+            # Only a text stream of the caller gets here. It decodes a block
+            # of many lines at once, so the line of the bad byte is unknown.
             raise _ReadError(
                 lineno + 1,
                 "encoding-error",
-                f"invalid UTF-8: {exc.reason} (byte 0x{exc.object[exc.start]:02x} "
-                f"at read offset {exc.start})",
+                f"invalid UTF-8: {exc.reason} (byte 0x{exc.object[exc.start]:02x}) "
+                "in this line or a later one; nothing from here on was checked",
             ) from exc
         except EOFError as exc:
             # gzip raises this when the stream ends before the end-of-stream
@@ -187,9 +187,10 @@ def iter_lines(stream: IO[str]) -> Iterator[tuple]:
         if not raw:
             return
         lineno += 1
-        ended = raw.endswith("\n")
+        lf, crlf = (b"\n", b"\r\n") if isinstance(raw, bytes) else ("\n", "\r\n")
+        ended = raw.endswith(lf)
         # strip exactly one trailing newline (LF or CRLF) but no other ws
-        if raw.endswith("\r\n"):
+        if raw.endswith(crlf):
             body = raw[:-2]
         elif ended:
             body = raw[:-1]
@@ -200,11 +201,14 @@ def iter_lines(stream: IO[str]) -> Iterator[tuple]:
 
 # ---------- main check loop ----------
 
-def check_stream(stream: IO[str], *, options: Optional[Options] = None) -> Iterator[Issue]:
-    """Yield Issue records for a single JSONL text stream.
+def check_stream(
+    stream: Union[IO[str], IO[bytes]], *, options: Optional[Options] = None
+) -> Iterator[Issue]:
+    """Yield Issue records for a single JSONL stream.
 
-    The caller is responsible for opening the stream in text mode with the
-    correct encoding (utf-8 is required for JSONL per RFC 7464)."""
+    Open the stream in binary mode: each line is then decoded as UTF-8 by
+    itself, and a bad byte is an error of its line only. A text stream works
+    too, but the check ends at the first byte that the stream cannot decode."""
     opts = options or Options()
     issued = 0
     seen_top_level: Optional[str] = None
@@ -232,6 +236,22 @@ def check_stream(stream: IO[str], *, options: Optional[Options] = None) -> Itera
             return
         saw_any_line = True
         last_ended_with_newline = ended
+
+        if isinstance(body, bytes):
+            try:
+                body = body.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                # Columns count characters, without a BOM, as for the other codes.
+                before = body[:exc.start].decode("utf-8").lstrip(_UTF8_BOM)
+                yield from emit(Issue(
+                    line=lineno,
+                    column=len(before) + 1,
+                    code="encoding-error",
+                    message=f"invalid UTF-8: {exc.reason} (byte 0x{body[exc.start]:02x})",
+                ))
+                if opts.max_issues and issued >= opts.max_issues:
+                    return
+                continue
 
         # BOM: always strip (so subsequent parse can succeed); only flag it
         # if the check is enabled. Stripping silently when bom=False matches
@@ -386,7 +406,7 @@ def check_path(path: PathLike, *, options: Optional[Options] = None) -> Iterator
     ``read-error`` Issue at line 0 rather than propagating as a traceback -
     consumers of a linter expect diagnostics, not stack traces."""
     try:
-        fh = _open_text(path)
+        fh = _open_binary(path)
     except OSError as exc:
         # OSError covers FileNotFoundError, IsADirectoryError,
         # PermissionError, and gzip.BadGzipFile (raised at open when the

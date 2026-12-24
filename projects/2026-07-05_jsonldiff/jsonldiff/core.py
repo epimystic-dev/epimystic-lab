@@ -241,9 +241,12 @@ def diff_streams(
     max_diffs: Optional[int] = None,
 ) -> Iterator[Change]:
     """Diff two iterables of raw JSONL lines, as text or as UTF-8 bytes. Yields
-    ``Change`` records lazily so callers can bail out early.
+    ``Change`` records lazily so callers can bail out early. A ``max_diffs``
+    below 1 is a ``ValueError``: it would make different inputs look equal.
     """
 
+    if max_diffs is not None and max_diffs < 1:
+        raise ValueError("max_diffs must be 1 or more")
     if key is None:
         yield from _diff_by_line(baseline, candidate, ignore, max_diffs)
     else:

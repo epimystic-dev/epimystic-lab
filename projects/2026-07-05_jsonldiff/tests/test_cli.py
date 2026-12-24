@@ -22,7 +22,7 @@ class CLIFixture(unittest.TestCase):
 
     def _write(self, name: str, content: str) -> str:
         p = Path(self.tmp) / name
-        p.write_text(content, encoding="utf-8", newline="")
+        p.write_bytes(content.encode("utf-8"))
         return str(p)
 
 
@@ -51,6 +51,19 @@ class CLIBehavior(CLIFixture):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             rc = main([a, b, "--exit-code", "--quiet"])
         self.assertEqual(rc, 1)
+
+    def test_a_limit_never_hides_every_difference(self):
+        a = self._write("a.jsonl", '{"x":1,"y":1}\n')
+        b = self._write("b.jsonl", '{"x":2,"y":2}\n')
+        for limit, code, lines in (("0", 2, 0), ("-1", 2, 0), ("x", 2, 0), ("1", 1, 1), ("9", 1, 2)):
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(limit=limit), redirect_stdout(out), redirect_stderr(err):
+                try:
+                    rc = main([a, b, "--max-diffs", limit, "--exit-code"])
+                except SystemExit as exc:
+                    rc = exc.code
+                self.assertEqual((rc, len(out.getvalue().splitlines())), (code, lines))
+                self.assertNotIn("no differences", err.getvalue())
 
     def test_missing_input_returns_two(self):
         a = self._write("a.jsonl", '{"x":1}\n')

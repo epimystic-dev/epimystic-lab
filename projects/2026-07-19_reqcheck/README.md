@@ -141,11 +141,17 @@ Running:
 Produces:
 
     examples/bad.txt:3: WARN REQ-A003: package name 'requsts' is edit-distance-1 from widely-installed 'requests'; verify intent
+        suggestion: if you meant 'requests', correct the name
     examples/bad.txt:4: WARN REQ-A001: unpinned requirement 'foo': no exact-version '==X.Y.Z' spec (found: ['>=1.0'])
+        suggestion: pin explicitly, e.g. 'foo==<exact-version>'
     examples/bad.txt:5: WARN REQ-A004: 'foo' already declared on line 4; the later declaration may override the earlier
+        suggestion: remove the duplicate; keep the intended pin
     examples/bad.txt:6: ERROR REQ-A005: --trusted-host internal.example.com disables TLS certificate verification for that host; strong supply-chain risk
+        suggestion: remove --trusted-host and use a properly TLS-certified index
     examples/bad.txt:7: WARN REQ-A006: git+ URL '@main': not a >=7-hex commit SHA; the installed code will drift with the remote
+        suggestion: pin to a full commit SHA: '<url>@<40-hex-sha>#egg=<name>'
     examples/bad.txt:8: WARN REQ-A008: editable local install './local-package' in requirements: usually a development-only convenience; verify not committed by accident
+        suggestion: move -e local installs to a dev-only requirements-dev.txt, or install directly during development
 
     $ echo $?
     2

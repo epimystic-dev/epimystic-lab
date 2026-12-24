@@ -55,10 +55,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--max-diffs",
-        type=int,
+        type=_at_least_one,
         default=None,
         metavar="N",
-        help="Stop after N differences (default: report all).",
+        help="Stop after N differences, 1 or more (default: report all).",
     )
     p.add_argument(
         "--exit-code",
@@ -71,6 +71,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Suppress the trailing summary line.",
     )
     return p
+
+
+def _at_least_one(text: str) -> int:
+    """A limit of 0 would report "no differences" for files that differ."""
+    try:
+        number = int(text)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a whole number, 1 or more")
+    return number
 
 
 def _main(argv: Optional[Sequence[str]] = None) -> int:
