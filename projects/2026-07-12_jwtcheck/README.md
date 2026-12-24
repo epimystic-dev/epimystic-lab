@@ -33,7 +33,7 @@ Or run directly without installing:
 python -m jwtcheck path/to/.env
 ```
 
-Python >= 3.8, no runtime dependencies.
+Python >= 3.9, no runtime dependencies.
 
 ## Usage
 
@@ -50,7 +50,9 @@ Exit codes:
 |---|---|
 | 0 | No findings |
 | 1 | Warnings only |
-| 2 | Errors, or I/O / parse failure |
+| 2 | Errors, I/O / parse failure, or an internal error |
+
+An internal error prints one line on stderr. Before 0.2.1 it ended with `1`.
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width
 space in a path or a Cyrillic letter in a key prints as `<U+200B>` or
@@ -144,7 +146,7 @@ $ echo $?
 python -m unittest discover -s tests
 ```
 
-76 tests covering rule catalog, parser, and CLI.
+The tests cover the rule catalog, parser, and CLI.
 
 ## Provenance and honesty
 

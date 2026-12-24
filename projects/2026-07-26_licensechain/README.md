@@ -63,6 +63,9 @@ Exit codes:
 | 1    | Warnings only (obligations to confirm, unknown ids, etc.).  |
 | 2    | At least one error, or the manifest could not be loaded.    |
 
+An internal error also ends with `2` and one line on stderr. Before 0.3.1
+it ended with `1`.
+
 Flags:
 
 - `--json` -- emit findings as JSON instead of text.
@@ -290,18 +293,18 @@ lack a small offline tool for.
 python -m unittest discover -s tests -v
 ```
 
-153 tests across:
+The tests cover:
 
-- SPDX id table and compatibility matrix (28 tests).
-- SPDX expression parser (32 tests, including WITH / OR / AND
+- SPDX id table and compatibility matrix.
+- SPDX expression parser (including WITH / OR / AND
   precedence, LicenseRef restrictions, unclosed parens, invalid
   characters, whitespace tolerance, case sensitivity of operators).
-- Manifest loader (18 tests, including UTF-8 BOM, cycle detection,
+- Manifest loader (including UTF-8 BOM, cycle detection,
   dangling references, duplicate names, unsupported version).
-- Rule engine (28 tests, positive-and-negative case per rule).
-- CLI (14 tests, exit codes, `--strict`, `--json`, `--include-info`,
+- Rule engine (positive-and-negative case per rule).
+- CLI (exit codes, `--strict`, `--json`, `--include-info`,
   stdin input, missing file).
-- End-to-end fixture smoke tests (3 tests).
+- End-to-end fixture smoke tests.
 
 No dependencies beyond the stdlib.
 

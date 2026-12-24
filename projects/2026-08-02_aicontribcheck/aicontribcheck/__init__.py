@@ -8,7 +8,7 @@ are permitted, banned, or conditional, and emits a structured verdict.
 Zero runtime dependencies; pure Python stdlib.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from .types import (
     Verdict,

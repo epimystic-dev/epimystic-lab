@@ -79,7 +79,7 @@ def scan_repo(root: str) -> RepoReport:
     return report
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 
@@ -133,6 +133,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         print(text_output)
     return code
+
+
+def main(*args, **kwargs):
+    """Run the command. A crash exits with 2, because 1 means "unknown or conditional"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("aicontribcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 if __name__ == "__main__":

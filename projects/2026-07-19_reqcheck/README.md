@@ -43,7 +43,7 @@ or run directly from a clone:
 
     python -m reqcheck requirements.txt
 
-Requires Python 3.8+. No third-party dependencies.
+Requires Python 3.9+. No third-party dependencies.
 
 ## Rules
 
@@ -70,8 +70,8 @@ Exit codes:
 
 - `0` - no findings
 - `1` - warnings only (or info if `--include-info`)
-- `2` - at least one error (or any warning under `--strict`), or a file
-  that cannot be read
+- `2` - at least one error (or any warning under `--strict`), a file
+  that cannot be read, or an internal error (one line on stderr)
 
 ## What is read
 
@@ -96,6 +96,13 @@ Exit codes:
   includes (`-r https://...`; REQ-A014).
 - **Encodings.** UTF-8, and UTF-16 or UTF-32 with a byte-order mark, as
   written by `pip freeze > requirements.txt` in Windows PowerShell 5.1.
+
+### Changed in 0.4.1
+
+- An internal error ends with exit code `2` and one line on stderr. Before,
+  it ended with a traceback and `1`, the code for warnings.
+- Python 3.9 or newer is required, because the version of setuptools that
+  the package now needs does not run on 3.8.
 
 ### Changed in 0.4.0
 
@@ -206,7 +213,7 @@ Each `Finding` has `rule`, `severity`, `message`, `location`, `file`,
 
     python -m unittest discover -s tests
 
-163 tests across parser, rules, typosquat, and CLI.
+The tests cover the parser, rules, typosquat check, and CLI.
 
 ## License
 

@@ -33,7 +33,7 @@ EXTRAS_RE = re.compile(r"^\[([A-Za-z0-9._,\s-]*)\]")
 VERSION_OP_RE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>)")
 VERSION_VAL_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._+*!-]*)")
 HASH_RE = re.compile(r"^[A-Za-z0-9_]+:[A-Fa-f0-9]+$")
-BOM = "﻿"
+BOM = "\ufeff"
 
 VCS_SCHEMES = ("git+", "hg+", "svn+", "bzr+")
 REMOTE_SCHEMES = ("http:", "https:", "ftp:")

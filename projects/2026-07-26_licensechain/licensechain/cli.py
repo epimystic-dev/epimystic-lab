@@ -63,7 +63,7 @@ def _read_source(path: str) -> tuple[str, str]:
     return path, path
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def _main(argv: Optional[List[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
@@ -109,6 +109,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.stderr.write(CLEAN_TEXT_SUMMARY)
 
     return compute_exit_code(findings, strict=args.strict)
+
+
+def main(*args, **kwargs):
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("licensechain: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 if __name__ == "__main__":  # pragma: no cover

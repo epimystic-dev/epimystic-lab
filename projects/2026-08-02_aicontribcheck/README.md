@@ -90,6 +90,9 @@ not pretend to a product list it was not given.
 | `banned`      | 2            | 2               |
 | `conflict`    | 2            | 2               |
 
+A path that does not exist and an internal error also end with `2` and one
+line on stderr. Before 0.3.1 an internal error ended with `1`.
+
 ## Rules
 
 | Rule            | Severity | Verdict     | What it flags                                              |
@@ -252,7 +255,7 @@ and typical `CONTRIBUTING.md` wording in mature FOSS repositories).
 python -m unittest discover -s tests
 ```
 
-135 tests covering the pattern library, the rule engine, the rollup
+The tests cover the pattern library, the rule engine, the rollup
 logic, the file discovery layer, the CLI contract, and end-to-end
 fixture smoke tests.
 

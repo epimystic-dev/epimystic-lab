@@ -54,7 +54,9 @@ envcheck .env.example --no-drift
 envcheck --version
 ```
 
-Exit codes: `0` clean, `1` findings, `2` usage or I/O error.
+Exit codes: `0` clean, `1` findings, `2` usage or I/O error. An internal error
+also ends with `2` and one line on stderr (since 0.2.1; before, it ended with
+`1`).
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width
 space in a path or a Cyrillic letter in a key prints as `<U+200B>` or

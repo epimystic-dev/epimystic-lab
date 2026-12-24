@@ -205,18 +205,18 @@ name is now unified: all three severity-tiered linters (`envcheck` 2026-08-13,
 |----------------|---------------------|---------------------------------------------------------------|
 | jsonlcheck     | (no JSON mode yet)  | - |
 | envcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.2.0+; breaking restructure from pre-0.2.0 NDJSON stream; `source` is a comma-joined string of the paths the user named; `summary` carries `total_findings`, `files_scanned`, and `by_code` keyed by `D001`/`D002`/`D003`/`E001`-`E009`/`S001`/`S002` matching envcheck's native diagnostic-code vocabulary) |
-| jwtcheck       | `--json` (or `--format json`) | JSON array of `{"rule","severity","message","key","line","col","source"}` |
-| reqcheck       | `--json` (or `--format json`) | JSON array of finding objects (`Finding.to_dict()`)           |
+| jwtcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.2.0+; breaking restructure from the pre-0.2.0 JSON array; each finding is `{"rule","severity","message","key","line","col","source"}`; `summary` carries `total_findings`, `files_scanned`, and `by_severity`) |
+| reqcheck       | `--json` (or `--format json`) | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.3.0+; breaking restructure from the pre-0.3.0 JSON array; findings are `Finding.to_dict()` objects; `summary` carries `total_findings`, `files_scanned`, and `by_severity`) |
 | licensechain   | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` (0.3.0+; `tool` and `version` additive, pre-0.3.0 keys retained) |
 | aicontribcheck | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus pre-0.3.0 keys (`root`, `verdict`, `files`, `required_disclosures`, `required_attributions`, `tools_named`) (0.3.0+; `tool`, `version`, `source`, and the flat top-level `findings` list are additive; pre-0.3.0 keys retained) |
-| skillcheck     | `--json`            | JSON object: full report (`files_scanned`, `verdict`, `errors`, `incomplete`, ...) |
+| skillcheck     | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `verdict`, `errors`, `incomplete` (0.3.0+) |
 | agentmdlint    | `--json`            | JSON object: full report (`tool`, `version`, `root`, `files`, `findings`, `summary`, `verdict`, `exit_code`) |
-| oraclecheck    | `--json`            | JSON object: full report (`files_scanned`, `files_errored`, `findings`, `findings_total`, `findings_visible`, `verdict`, `errors`, `incomplete`, `exit_code`) |
-| elevatescan    | `--json`            | JSON object: full report (`files_scanned`, `findings`, `findings_total`, `findings_visible`, `counts`, `verdict`, `errors`, `incomplete`) |
-| delegcheck     | `--json`            | JSON object: full report (`files_scanned`, `files_unparsed`, `unparsed`, `verdict`, `counts`, `findings`, `errors`, `incomplete`, ...) |
-| mcpservercheck | `--json`            | JSON object: full report (`files_scanned`, `files_unparsed`, `unparsed`, `verdict`, `counts`, `findings`, `errors`, `incomplete`, ...) |
-| nbshape        | `--json`            | JSON object: full report (`tool`, `verdict`, `files_scanned`, `files_scored`, `files_unknown`, `counts`, `findings`, `errors`, `incomplete`, `exit_code`) |
-| sarifcheck     | `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `counts`, `findings`, `errors`, `incomplete`, `profiles`, `limits`, `notes`, `disclaimer`, `partial`) |
+| oraclecheck    | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `files_errored`, `findings_total`, `findings_visible`, `verdict`, `errors`, `incomplete`, `exit_code` (0.3.0+) |
+| elevatescan    | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `findings_total`, `findings_visible`, `counts`, `verdict`, `errors`, `incomplete` (0.3.0+) |
+| delegcheck     | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `files_unparsed`, `unparsed`, `counts`, `verdict`, `errors`, `incomplete`, `exit_code` (0.3.0+) |
+| mcpservercheck | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `files_unparsed`, `unparsed`, `counts`, `verdict`, `errors`, `incomplete`, `exit_code` (0.3.0+) |
+| nbshape        | `--json`            | JSON object: `{"tool","version","source","findings":[...],"summary":{...}}` plus `files_scanned`, `files_scored`, `files_unknown`, `counts`, `verdict`, `errors`, `incomplete`, `exit_code` (0.3.0+) |
+| sarifcheck     | `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `counts`, `findings`, `errors`, `incomplete`, `profiles`, `limits`, `notes`, `disclaimer`, `partial`, `exit_code`) |
 | pjhookcheck    | `--json`            | JSON object: full report (`tool`, `verdict`, `files_scanned`, `findings`, `errors`, `incomplete`) |
 | approvchainlint| `--json`            | JSON object: full report (`tool`, `version`, `verdict`, `files_scanned`, `findings`, `summary`, `errors`, `incomplete`) |
 | mcptoolcheck   | `--json`            | JSON object: full report (`verdict`, `files_scanned`, `tools_scanned`, `findings`, `error`) |
@@ -254,11 +254,15 @@ first publication, alongside the verdict-rollup trio (`verdict`,
 `files_scanned`, `error`), making it the first tool to arrive fully
 compliant with the convergence target without a version bump.
 `replacecheck` (2026-12-23) does the same, with `verdict` and `errors`
-as its additional keys. The
-remaining severity-based linters (`envcheck`
-NDJSON, `jwtcheck` JSON array, `reqcheck` JSON array, `skillcheck`,
-`oraclecheck`, `elevatescan`, `delegcheck`, `mcpservercheck`, `nbshape`,
-`mcptoolcheck`, `agentmemcheck`) still diverge on shape; each is a separate
+as its additional keys. Between
+2026-10-14 and 2026-10-24 nine more linters reached the target shape:
+`skillcheck`, `delegcheck`, `oraclecheck`, `elevatescan`, `mcpservercheck`
+and `nbshape` (0.3.0 each) by adding keys, and `jwtcheck` 0.2.0, `envcheck`
+0.2.0 and `reqcheck` 0.3.0 as breaking restructures. `mcptoolcheck` and
+`agentmemcheck` have none of `tool`, `version`, `source` and `summary` yet.
+Five others lack some of the keys: `agentmdlint` and `approvchainlint`
+(`source`), `sarifcheck` and `devcontainercheck` (`source`, `summary`), and
+`pjhookcheck` (`version`, `source`, `summary`). Each is a separate
 convergence tend and will carry its own version-bump classification.
 
 ## Stdout / stderr discipline
@@ -335,6 +339,13 @@ does.
 `replacecheck` reads whole trees and goes further: it also reads UTF-16 and UTF-32
 with a byte-order mark, and in a text file that is not valid UTF-8 it searches the
 bytes and counts every hit against the claim. Its record has to be valid text.
+
+## Stored examples
+
+Examples that combine a download with a shell, a decoder with a shell, or a write
+to credential or start-up files are never stored as files. Tests put them together
+in memory. This rule dates from 2026-12-24; some samples that were stored before it
+are still in the repository.
 
 ## What CI consumers can rely on today
 

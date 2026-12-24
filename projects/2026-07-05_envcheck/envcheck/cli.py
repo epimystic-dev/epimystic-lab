@@ -76,7 +76,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.json:
@@ -133,6 +133,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _summary(diags)
 
     return 0 if not diags else 1
+
+
+def main(*args, **kwargs):
+    """Run the command. A crash exits with 2, because 1 means "findings"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("envcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 def _file_for(d: Diagnostic, tpath: str, epath: Optional[str]) -> str:

@@ -75,7 +75,7 @@ class HappyPathTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile(
             mode="wb", suffix=".json", delete=False,
         ) as f:
-            f.write("﻿".encode("utf-8"))
+            f.write("\ufeff".encode("utf-8"))
             f.write(json.dumps(VALID_MIN).encode("utf-8"))
             path = f.name
         try:

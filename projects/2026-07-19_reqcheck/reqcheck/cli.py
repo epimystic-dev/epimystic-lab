@@ -156,9 +156,9 @@ def _follow_includes(pf: ParsedFile, follow: bool, stderr: TextIO) -> List[_Pend
     return included
 
 
-def main(argv: Sequence[str] | None = None,
-         stdout: TextIO | None = None,
-         stderr: TextIO | None = None) -> int:
+def _main(argv: Sequence[str] | None = None,
+          stdout: TextIO | None = None,
+          stderr: TextIO | None = None) -> int:
     stdout = stdout if stdout is not None else sys.stdout
     stderr = stderr if stderr is not None else sys.stderr
 
@@ -297,3 +297,13 @@ def main(argv: Sequence[str] | None = None,
 
     exit_code = max(exit_code, _severity_of(all_findings))
     return exit_code
+
+
+def main(*args, **kwargs):
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("reqcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2

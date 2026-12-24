@@ -27,7 +27,7 @@ class BlanksAndCommentsTests(unittest.TestCase):
         self.assertEqual(pf.lines[0].kind, "comment")
 
     def test_bom_stripped(self):
-        pf = parse_text("﻿foo==1.0\n")
+        pf = parse_text("\ufefffoo==1.0\n")
         self.assertEqual(pf.lines[0].kind, "requirement")
         self.assertEqual(pf.lines[0].name, "foo")
 

@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 from reqcheck.cli import main, EXIT_CLEAN, EXIT_WARN, EXIT_ERROR
 
@@ -264,6 +265,15 @@ class IncludeTests(unittest.TestCase):
         code, _, _, err = self._run(dev)
         self.assertEqual(code, EXIT_ERROR)
         self.assertIn("not a regular file: /dev/null", err)
+
+    def test_include_of_something_that_is_no_regular_file_is_an_error(self):
+        # The same branch on systems without device files.
+        base = self._write("base.txt", "requsts==1.0\n")
+        dev = self._write("dev.txt", "-r base.txt\n")
+        with mock.patch("reqcheck.cli.os.path.isfile", return_value=False):
+            code, found, _, err = self._run(dev)
+        self.assertEqual((code, found), (EXIT_ERROR, []))
+        self.assertIn("not a regular file: " + base, err)
 
     def test_no_follow(self):
         self._write("base.txt", "requsts==1.0\n")

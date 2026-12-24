@@ -145,7 +145,7 @@ not leak its seed into the enclosing stream.
 python -m unittest discover -s tests
 ```
 
-24 tests; NumPy tests are skipped if NumPy isn't installed, PyTorch tests
+NumPy tests are skipped if NumPy isn't installed, PyTorch tests
 are skipped if PyTorch isn't installed.
 
 ## License

@@ -1,0 +1,88 @@
+"""A run that did not finish must never look like a pass or a mild warning.
+
+Exit code 1 means "findings" in envcheck. A crash used to end with a
+traceback and that same code, so a CI job that tolerates it accepted a check
+that never finished. A crash now ends with 2 and one line on stderr.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from envcheck import cli
+
+
+PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _python(*args):
+    env = os.environ.copy()
+    env["PYTHONPATH"] = PKG_DIR + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONIOENCODING"] = "utf-8"
+    r = subprocess.run(
+        [sys.executable, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        timeout=60,
+    )
+    return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
+
+
+# Runs the command line with one function replaced by one that raises.
+CRASH = """
+import sys
+from envcheck import cli
+
+def boom(*args, **kwargs):
+    raise RuntimeError("x\\ny")
+
+cli._main = boom
+sys.argv = ["envcheck", "any-file"]
+sys.exit(cli.main())
+"""
+
+
+class Crash(unittest.TestCase):
+    def test_crash_exits_two_with_one_line(self):
+        rc, out, err = _python("-c", CRASH)
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(out, "")
+        self.assertEqual(
+            err.splitlines(),
+            ["envcheck: internal error: RuntimeError: x\\ny"],
+        )
+
+    def test_interrupt_is_not_reported_as_a_crash(self):
+        with mock.patch.object(cli, "_main", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                cli.main()
+
+    def test_help_and_usage_errors_keep_their_codes(self):
+        self.assertEqual(_python("-m", "envcheck", "--help")[0], 0)
+        self.assertEqual(_python("-m", "envcheck", "--nope")[0], 2)
+
+
+class HostileFile(unittest.TestCase):
+    def _run_on(self, name, data, *args):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, name)
+            with open(path, "wb") as fh:
+                fh.write(data)
+            rc, out, err = _python("-m", "envcheck", *args, path)
+        self.assertNotIn("Traceback", out + err)
+        return rc, out, err
+
+    def test_byte_that_is_not_utf8_is_a_finding(self):
+        rc, out, err = self._run_on(".env.example", b"A=caf\xe9\n", "--no-drift")
+        self.assertEqual(rc, 1, err)
+        self.assertIn("E009", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

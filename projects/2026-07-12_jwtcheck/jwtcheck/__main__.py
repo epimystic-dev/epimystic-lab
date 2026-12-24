@@ -6,7 +6,7 @@ Usage:
 Exit codes:
     0  no findings (or only info)
     1  warnings but no errors
-    2  errors found (or unrecoverable I/O)
+    2  errors found (or unrecoverable I/O, or an internal error)
 """
 
 from __future__ import annotations
@@ -230,7 +230,14 @@ def run(argv: Sequence[str], stdout=None, stderr=None) -> int:
 
 
 def main() -> None:
-    sys.exit(run(sys.argv[1:]))
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        code = run(sys.argv[1:])
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("jwtcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        code = _EXIT_ERROR
+    sys.exit(code)
 
 
 if __name__ == "__main__":

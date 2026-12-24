@@ -1,13 +1,13 @@
 # epimystic-lab
 
-A continuously-updated workbench of small, useful, **governed** open-source contributions - and a daily research radar of the AI / ML / software frontier.
+A continuously-updated workbench of small, useful, **governed** open-source contributions - and a weekly research radar of the AI / ML / software frontier.
 
 > Part of [Epimystic](https://epimystic.com) - a codex of the knowable and the unknowable.
 > One of a family of labs: [`epimystic-lab`](https://github.com/epimystic-dev/epimystic-lab) / [`governance-lab`](https://github.com/epimystic-dev/governance-lab) / [`defense-lab`](https://github.com/epimystic-dev/defense-lab) / [`repro-lab`](https://github.com/epimystic-dev/repro-lab) / [`agent-guard-lab`](https://github.com/epimystic-dev/agent-guard-lab) / [`ai-ethics-lab`](https://github.com/epimystic-dev/ai-ethics-lab) / [`convergent-disciplines-lab`](https://github.com/epimystic-dev/convergent-disciplines-lab).
 
 ## What this is
 
-Each weekday-ish, a governed human-machine process scans the frontier (arXiv, Hacker News, trending repositories, daily papers), and - *when something is genuinely worth building* - produces one small, self-contained, tested artifact here: a focused tool, a clean-room reference implementation of one tractable result, a benchmark or evaluation harness. When nothing clears the bar, it ships **nothing but the radar entry** - restraint is the quality gate, not a failure.
+Each week, a governed human-machine process scans the frontier (arXiv, Hacker News, trending repositories, daily papers), and - *when something is genuinely worth building* - produces one small, self-contained, tested artifact here: a focused tool, a clean-room reference implementation of one tractable result, a benchmark or evaluation harness. When nothing clears the bar, it ships **nothing but the radar entry** - restraint is the quality gate, not a failure.
 
 Two things live here:
 
