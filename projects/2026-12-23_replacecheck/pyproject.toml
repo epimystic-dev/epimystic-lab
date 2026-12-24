@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "replacecheck"
-version = "0.1.0"
+version = "0.1.1"
 description = "Checks offline whether an old name has really been replaced by a new one, with separate evidence for each side."
 readme = "README.md"
 license = "MIT"

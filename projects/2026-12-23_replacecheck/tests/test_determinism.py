@@ -6,6 +6,7 @@ import functools
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -103,22 +104,41 @@ class NothingIsChanged(TreeCase):
         self.call("--json", "old_name", "new_name")
         self.assertEqual(picture(), before)
 
-    def test_code_in_the_tree_is_never_run(self):
-        """A file named like a standard module, in the folder where the tool is started."""
+    def python(self, *args):
+        """Start Python in the tree twice: as it is, and without sys.orig_argv, which Python 3.9 does not have."""
+        with tempfile.TemporaryDirectory() as aside:
+            with open(os.path.join(aside, "sitecustomize.py"), "w", encoding="ascii") as fh:
+                fh.write("import sys\nvars(sys).pop('orig_argv', None)\n")
+            paths = (ROOT, os.pathsep.join((ROOT, aside)))
+            return side_by_side([functools.partial(
+                subprocess.run, [sys.executable, *args], cwd=self.dir, capture_output=True, timeout=60,
+                env=dict(os.environ, PYTHONPATH=path, PYTHONDONTWRITEBYTECODE="1")) for path in paths])
+
+    def test_code_in_the_tree_is_not_run(self):
+        """A file named like a standard module that this tool loads, in the folder where the tool is started."""
         trap = "raise SystemExit(0)\n"
         names = ("json.py", "argparse.py", "fnmatch.py", "dataclasses.py", "conftest.py")
         self.write(dict(DONE, **dict({name: trap for name in names}, **{"b.py": USES_OLD})))
-        r = start("old_name", "new_name", cwd=self.dir)
-        self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn(b"BOTH RUNNING", r.stdout)
+        for form in (("-m", "replacecheck"), ("-mreplacecheck",), ("-Bm", "replacecheck.__main__"), ("-mreplacecheck.__main__",)):
+            for r in self.python(*form, "old_name", "new_name"):
+                with self.subTest(form=form):
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn(b"BOTH RUNNING", r.stdout)
 
-    @unittest.skipUnless(hasattr(sys, "orig_argv"), "only from Python 3.10 on can a program tell how it was started")
     def test_another_program_can_import_the_package(self):
         self.write({"tool/__init__.py": "import replacecheck\n", "tool/__main__.py": "import helper\nprint(helper.X)\n",
                     "helper.py": "X = 'found'\n"})
-        r = subprocess.run([sys.executable, "-m", "tool"], cwd=self.dir, capture_output=True, timeout=60,
-                           env=dict(os.environ, PYTHONPATH=ROOT, PYTHONDONTWRITEBYTECODE="1"))
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, b"found"), r.stderr)
+        for args in ((), ("-m", "replacecheck")):
+            for r in self.python("-m", "tool", *args):
+                with self.subTest(args=args):
+                    self.assertEqual((r.returncode, r.stdout.strip()), (0, b"found"), r.stderr)
+
+    def test_nothing_is_taken_away_where_python_adds_no_folder(self):
+        """With -I the first entry of sys.path is not the current folder."""
+        code = ("import sys; sys.argv[:1] = ['-m']; sys.orig_argv = ['python', '-I', '-m', 'replacecheck']; "
+                "sys.path.insert(0, %r); before = list(sys.path); import replacecheck; print(sys.path == before)" % ROOT)
+        for r in self.python("-I", "-c", code):
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, b"True"), r.stderr)
 
 
 if __name__ == "__main__":

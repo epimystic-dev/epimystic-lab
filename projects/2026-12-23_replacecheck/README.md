@@ -21,6 +21,11 @@ cd path/to/checkout
 replacecheck OLD NEW
 ```
 
+In a checkout that you do not trust, start it like this and not with
+`python -m replacecheck`: with `-m`, Python looks for modules in the current
+folder first, and a file there such as `types.py` would run before this tool
+starts. From Python 3.11 on, `python -P -m replacecheck` is safe too.
+
 A name can be a function, class, module, package, configuration key, table,
 service, image tag, host name or command-line option. It understands Python,
 JavaScript, TypeScript, shell, SQL, container files, JSON, YAML, TOML, INI,
@@ -450,7 +455,7 @@ the result for
 ```json
 {
   "tool": "replacecheck",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "source": "examples/weak_tree",
   "verdict": "unhealthy",
   "findings": [
@@ -631,6 +636,13 @@ This is not part of the tests.
 - Of 274,889 places where a name is only declared, passed on or exported, 224
   were taken for a use. Most are parameters in unusual signatures.
 - 2 files could not be followed, and the tool says so.
+
+## Changes in 0.1.1
+
+- On Python 3.9, `python -m replacecheck` ran a file such as `json.py` from the folder where it was
+  started, in place of the module of that name in the standard library. It no longer does.
+- On every version, a few names cannot be kept out this way, for example `types.py`, because Python
+  loads those modules before this tool starts. The introduction says how to start it safely.
 
 ## License
 

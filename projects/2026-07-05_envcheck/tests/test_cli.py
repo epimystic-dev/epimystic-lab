@@ -25,7 +25,7 @@ class CLIFixture(unittest.TestCase):
 
     def _write(self, name: str, body: str) -> str:
         p = Path(self.tmp) / name
-        p.write_text(body, encoding="utf-8", newline="")
+        p.write_bytes(body.encode("utf-8"))
         return str(p)
 
 
