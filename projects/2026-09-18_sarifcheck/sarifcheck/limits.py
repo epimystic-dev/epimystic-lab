@@ -22,9 +22,10 @@ Sources, read 2026-09-18:
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
+
+from . import _jsonguard
 
 
 RETRIEVED = "2026-09-18"
@@ -192,8 +193,8 @@ def load_limits_file(path: str) -> Dict[str, int]:
     except UnicodeDecodeError as exc:
         raise LimitError("limits file " + path + " is not UTF-8: " + str(exc))
     try:
-        obj = json.loads(decoded)
-    except ValueError as exc:
+        obj = _jsonguard.loads(decoded)
+    except (ValueError, RecursionError) as exc:
         raise LimitError("limits file " + path + " is not valid JSON: " + str(exc))
     if not isinstance(obj, dict):
         raise LimitError("limits file " + path + " must hold a JSON object")

@@ -45,7 +45,7 @@ Or run directly:
 python -m jsonlsample [options] <file|->
 ```
 
-Python >= 3.8, no runtime dependencies.
+Python >= 3.9, no runtime dependencies.
 
 ## Usage
 
@@ -90,7 +90,10 @@ console.
 |---|---|
 | 0 | Succeeded; at least one record emitted |
 | 1 | No records emitted (empty input, `--fraction 0`, `-n 0`) |
-| 2 | Parse error, or CLI-usage / I/O failure |
+| 2 | Parse error, or CLI-usage / I/O / internal failure |
+
+A line that is not valid UTF-8, or that is nested deeper than 256 levels, is a
+parse error too. The other lines are still sampled.
 
 ## Path syntax
 
@@ -109,6 +112,14 @@ the key `metrics.p50`. Missing keys, out-of-range indices, and
 non-container traversals put the record into the `("__missing__", path)`
 group under `--stratify`, so a missing-column bug shows up as a stratum
 rather than being silently dropped.
+
+## Which values form one group
+
+`--stratify` groups by JSON type and value. `true`, `1`, `"1"` and `null` are
+four groups. Numbers follow JSON's single-number model, so `1` and `1.0` are one
+group, and so are `[1]` and `[1.0]`. All NaN values, which Python writes for
+undefined scores, are one group. The order of the keys in an object does not
+matter.
 
 ## Statistical properties
 
@@ -133,6 +144,8 @@ This tool is intentionally narrow:
 
 - Line-per-record JSONL only. Multi-line pretty-printed JSON is
   out of scope; use a JSON->JSONL converter first.
+- Input is UTF-8, also on stdin. A line ends with a line feed, with or without
+  a carriage return before it.
 - No compression handling. Pipe from `gunzip -c` for `.jsonl.gz`.
 - No output schemas, no column projection, no filter expressions.
   Sample, don't transform.
@@ -172,6 +185,23 @@ python -m unittest discover -s tests
 Tests cover the streaming JSONL iterator, dotted-path resolution, and
 each sampler including statistical checks (empirical first moment for
 reservoir; 6-sigma binomial window for Bernoulli).
+
+## Changes in 0.2.0
+
+- A line that is not valid UTF-8 is a parse error of that line, so exit code 2 and
+  `--skip-parse-errors` apply. Before, it ended the run with a traceback and exit
+  code 1, the code for an empty sample.
+- The same holds for a line nested deeper than 256 levels, and for a number with
+  more digits than Python converts. Some Python versions could read deeper lines.
+- Stdin is read as UTF-8 whatever encoding the console uses.
+- A lone carriage return no longer separates lines.
+- `--stratify` keeps `true` and `1` apart, and `false` and `0`. Before, they were
+  one group, so labels were missing from the sample. A sample of data that mixes
+  them has more records now. The lists `[1]` and `[1.0]` are one group now.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for an empty sample.
+- Python 3.9 is the oldest supported version, because the setuptools releases that
+  can build the package need it.
 
 ## Provenance and honesty
 

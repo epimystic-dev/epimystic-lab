@@ -14,8 +14,9 @@ Diff semantics:
 * Dicts are compared key-wise: added / removed / recursively-diffed.
 * Lists are compared position-wise (index-aligned). Unordered comparison is
   out of scope for the MVP.
-* Scalars use Python ``==`` for equality; JSON numbers of different types
-  (``1`` vs ``1.0``) compare equal, matching JSON's single-number model.
+* Scalars are compared by JSON type and value: ``true`` differs from ``1``.
+  Numbers follow JSON's single-number model (``1`` equals ``1.0``), and NaN
+  equals NaN, so that a file never differs from itself.
 * Type mismatches (dict where a list was expected, etc.) are reported as a
   single ``changed`` event at the containing path.
 """
@@ -34,7 +35,12 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
+    Union,
 )
+
+from . import _jsonguard
+
+Line = Union[str, bytes]
 
 _MISSING = object()
 
@@ -104,9 +110,10 @@ def _walk(
         return
     if a == b and type(a) is type(b):
         return
-    # Handle JSON's single-number semantics: int and float compare equal.
+    # Handle JSON's single-number semantics: int and float compare equal. Only
+    # NaN differs from itself, and an undefined score on both sides is no change.
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
-        if a == b:
+        if a == b or (a != a and b != b):
             return
     out.append(Change(kind="changed", path=path, position=position, baseline=a, candidate=b))
 
@@ -191,15 +198,23 @@ def _extract_key(record: Any, key_path: str) -> Any:
     return cur
 
 
-def _iter_jsonl(stream: Iterable[str]) -> Iterator[Tuple[int, Any, Optional[str]]]:
+def _iter_jsonl(stream: Iterable[Line]) -> Iterator[Tuple[int, Any, Optional[str]]]:
     """Yield ``(position, parsed, error)`` per non-blank line.
 
     ``position`` is 1-indexed. ``error`` is ``None`` on success, otherwise a
-    short message; ``parsed`` is ``None`` on error.
+    short message; ``parsed`` is ``None`` on error. A line of bytes is decoded
+    as UTF-8 here, so that one bad byte is an error of its line only.
     """
 
     for i, raw in enumerate(stream, start=1):
         line = raw
+        if isinstance(line, (bytes, bytearray)):
+            try:
+                line = line.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                bad = exc.object[exc.start]
+                yield i, None, f"invalid UTF-8 at line {i} (byte 0x{bad:02X})"
+                continue
         if line.endswith("\n"):
             line = line[:-1]
         if line.endswith("\r"):
@@ -207,20 +222,26 @@ def _iter_jsonl(stream: Iterable[str]) -> Iterator[Tuple[int, Any, Optional[str]
         if not line.strip():
             continue
         try:
-            yield i, json.loads(line), None
+            value = _jsonguard.loads(line)
         except json.JSONDecodeError as exc:
             yield i, None, f"json parse error at column {exc.colno}: {exc.msg}"
+        except RecursionError:
+            yield i, None, f"nesting deeper than {_jsonguard.MAX_DEPTH} levels"
+        except ValueError as exc:  # a number with thousands of digits
+            yield i, None, f"json parse error: {exc}"
+        else:
+            yield i, value, None
 
 
 def diff_streams(
-    baseline: Iterable[str],
-    candidate: Iterable[str],
+    baseline: Iterable[Line],
+    candidate: Iterable[Line],
     key: Optional[str] = None,
     ignore: Sequence[str] = (),
     max_diffs: Optional[int] = None,
 ) -> Iterator[Change]:
-    """Diff two iterables of raw JSONL text lines. Yields ``Change`` records
-    lazily so callers can bail out early.
+    """Diff two iterables of raw JSONL lines, as text or as UTF-8 bytes. Yields
+    ``Change`` records lazily so callers can bail out early.
     """
 
     if key is None:
@@ -230,8 +251,8 @@ def diff_streams(
 
 
 def _diff_by_line(
-    baseline: Iterable[str],
-    candidate: Iterable[str],
+    baseline: Iterable[Line],
+    candidate: Iterable[Line],
     ignore: Sequence[str],
     max_diffs: Optional[int],
 ) -> Iterator[Change]:
@@ -285,8 +306,8 @@ def _diff_by_line(
 
 
 def _diff_by_key(
-    baseline: Iterable[str],
-    candidate: Iterable[str],
+    baseline: Iterable[Line],
+    candidate: Iterable[Line],
     key_path: str,
     ignore: Sequence[str],
     max_diffs: Optional[int],
@@ -316,14 +337,14 @@ def _diff_by_key(
             if max_diffs is not None and emitted >= max_diffs:
                 return
             continue
-        marker = _hashable_key(k)
+        marker = canonical_key(k)
         if marker in index:
             # Duplicate key: keep the first, note the collision.
             yield Change(
                 kind="parse_error_baseline",
                 path="",
                 position=pos,
-                baseline=f"duplicate key {k!r} at baseline line {pos}",
+                baseline=f"duplicate key {json.dumps(k, ensure_ascii=False)} at baseline line {pos}",
                 key=k,
             )
             emitted += 1
@@ -353,7 +374,7 @@ def _diff_by_key(
             if max_diffs is not None and emitted >= max_diffs:
                 return
             continue
-        marker = _hashable_key(k)
+        marker = canonical_key(k)
         if marker not in index:
             yield Change(kind="missing_in_baseline", path="", position=pos, candidate=val, key=k)
             emitted += 1
@@ -385,14 +406,32 @@ def _diff_by_key(
             return
 
 
-def _hashable_key(k: Any) -> Any:
-    """Return a hashable representation of ``k``. Lists and dicts are
-    JSON-serialised with sorted keys so equal-content keys collide.
+def _norm(value: Any) -> Any:
+    """Numbers in one form: ``1.0`` and ``-0.0`` become ``1`` and ``0``."""
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, list):
+        return [_norm(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _norm(v) for k, v in value.items()}
+    return value
+
+
+def canonical_key(value: Any) -> Tuple[str, ...]:
+    """Hashable identity by JSON type: ``true``, ``1`` and ``"1"`` differ; ``1``
+    and ``1.0`` are equal, and so are two NaN.
     """
 
-    if isinstance(k, (str, int, float, bool)) or k is None:
-        return ("scalar", k)
-    return ("json", json.dumps(k, sort_keys=True, ensure_ascii=False))
+    if value is None:
+        return ("null",)
+    if isinstance(value, bool):
+        return ("bool", str(value))
+    if isinstance(value, (int, float)):
+        # As text, because NaN differs from itself.
+        return ("num", json.dumps(_norm(value)))
+    if isinstance(value, str):
+        return ("str", value)
+    return ("json", json.dumps(_norm(value), sort_keys=True))
 
 
 def diff_files(
@@ -404,7 +443,5 @@ def diff_files(
 ) -> List[Change]:
     """Diff two files on disk. Returns the full change list."""
 
-    with open(baseline_path, "r", encoding="utf-8", newline="") as a, open(
-        candidate_path, "r", encoding="utf-8", newline=""
-    ) as b:
+    with open(baseline_path, "rb") as a, open(candidate_path, "rb") as b:
         return list(diff_streams(a, b, key=key, ignore=ignore, max_diffs=max_diffs))

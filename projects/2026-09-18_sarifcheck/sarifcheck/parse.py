@@ -24,6 +24,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import unquote
 
+from . import _jsonguard
 from .types import DocIndex, RunIndex
 
 
@@ -75,8 +76,8 @@ def load_json_document(text: str) -> Tuple[Any, Optional[str], List[str]]:
 
     Returns (obj, error_message, duplicate_key_paths). `obj` is None when
     parsing failed. Never raises: a JSONDecodeError becomes a line/column
-    diagnostic, and the RecursionError raised by deeply nested input
-    becomes its own message rather than a traceback.
+    diagnostic, and input nested deeper than _jsonguard.MAX_DEPTH levels gets
+    its own message on every interpreter.
     """
     duplicates: List[str] = []
 
@@ -88,6 +89,13 @@ def load_json_document(text: str) -> Tuple[Any, Optional[str], List[str]]:
             out[key] = value
         return out
 
+    too_deep = "nesting deeper than " + str(_jsonguard.MAX_DEPTH) + " levels"
+    try:
+        _jsonguard.check_depth(text)
+    except json.JSONDecodeError as exc:
+        return None, (
+            too_deep + " at line " + str(exc.lineno) + " column " + str(exc.colno)
+        ), duplicates
     try:
         obj = json.loads(text, object_pairs_hook=hook)
     except json.JSONDecodeError as exc:
@@ -96,10 +104,7 @@ def load_json_document(text: str) -> Tuple[Any, Optional[str], List[str]]:
             + str(exc.colno) + ": " + exc.msg
         ), duplicates
     except RecursionError:
-        return None, (
-            "JSON nesting exceeds the interpreter recursion limit; refusing "
-            "to parse this file"
-        ), duplicates
+        return None, too_deep, duplicates
     except (ValueError, TypeError) as exc:
         return None, "invalid JSON: " + str(exc), duplicates
     return obj, None, duplicates

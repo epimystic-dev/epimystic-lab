@@ -1,5 +1,6 @@
 """Tests for ``jsonldiff.diff_records`` -- the structural core."""
 
+import json
 import unittest
 
 from jsonldiff.core import diff_records
@@ -30,6 +31,13 @@ class Equal(unittest.TestCase):
     def test_none_equal(self):
         self.assertEqual(diff_records({"a": None}, {"a": None}), [])
 
+    def test_undefined_numbers_equal_themselves(self):
+        # Two parses, so that no value is the same object on both sides.
+        line = '{"a": [NaN, {"b": NaN}], "c": Infinity, "d": -Infinity, "e": -0.0}'
+        self.assertEqual(diff_records(json.loads(line), json.loads(line)), [])
+        self.assertEqual(diff_records(float("nan"), float("nan")), [])
+        self.assertEqual(diff_records({"a": -0.0}, {"a": 0}), [])
+
 
 class Scalars(unittest.TestCase):
     def test_scalar_change(self):
@@ -46,6 +54,11 @@ class Scalars(unittest.TestCase):
     def test_string_vs_number_change(self):
         c = diff_records({"a": "1"}, {"a": 1})
         self.assertEqual(kinds(c), ["changed"])
+
+    def test_nan_differs_from_everything_else(self):
+        for other in (0, 1.5, None, "NaN", float("inf"), True, [], {}):
+            for a, b in ((float("nan"), other), (other, float("nan"))):
+                self.assertEqual(kinds(diff_records({"a": a}, {"a": b})), ["changed"], other)
 
     def test_null_to_value(self):
         c = diff_records({"a": None}, {"a": 0})

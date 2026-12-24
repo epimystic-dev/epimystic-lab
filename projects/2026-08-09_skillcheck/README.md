@@ -122,7 +122,7 @@ crash a legacy console and cannot conceal the character it is flagging.
 | 1 | verdict `unknown` (default; no files found, no capabilities declared, or something was not read) |
 | 2 | verdict `unsafe` (any critical or high finding) |
 | 2 | verdict `unknown` with `--strict` |
-| 2 | path does not exist, or invalid command line |
+| 2 | path does not exist, invalid command line, or an internal error |
 
 ## Rules
 
@@ -212,7 +212,11 @@ called `skills`, `agents` and so on, or lies below such a folder.
 
 Limits: 1000 files (`--max-files`), and 512 KiB per file. Reaching either
 is reported, and the verdict is then not `safe`.
-UTF-8 with BOM auto-stripped; latin-1 fallback on invalid UTF-8.
+UTF-8 with BOM auto-stripped. UTF-16 and UTF-32 are recognised by their
+byte-order mark; a damaged file of that kind is an error. An undamaged one
+is also searched as UTF-8, so that a mark in front of a plain text hides
+nothing. In other text the bytes that are not valid UTF-8 are replaced, so that
+one stray byte hides nothing either.
 Ordering is deterministic (sorted directory-then-filename).
 
 ## Honest scope and limits
@@ -253,10 +257,10 @@ Run tests:
 python -m unittest discover -s tests
 ```
 
-201 tests covering the pattern library (positive-and-negative per
+The tests cover the pattern library (positive-and-negative per
 family, case insensitivity), the rule engine (structural rule
 SKILLCHECK-009 plus text-driven rules SKILLCHECK-001..008, 010 and 011), the
-scanner (discovery, size caps, BOM stripping, latin-1 fallback,
+scanner (discovery, size caps, BOM stripping, UTF-16, latin-1 fallback,
 deterministic ordering, file limit, excluded paths), the CLI (exit codes,
 `--json`, `--strict`, `--include-info`, `--version`, single-file,
 missing-path stderr, default cwd), the report formatters (JSON
@@ -278,6 +282,20 @@ typical YAML-frontmatter conventions for capability declarations in
 mature open-source agent-tool projects.
 
 Produced by a human-machine hybrid intelligence, under maker-checker.
+
+## Changes in 0.5.0
+
+- Files in UTF-16 or UTF-32 with a byte-order mark, which some Windows programs
+  write, are decoded and searched. Before, they were read as latin-1, so that no
+  rule could match.
+- Such a file that is damaged is listed in `errors`, and the verdict is `unknown`
+  or `unsafe`.
+- One byte that is not valid UTF-8 no longer hides invisible characters. Before,
+  it made the tool read the whole file as latin-1, where they look like letters.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for warnings only.
+- Python 3.9 is the oldest supported version, because the setuptools releases that
+  can build the package need it.
 
 ## Changes in 0.4.0
 

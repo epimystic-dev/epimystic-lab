@@ -163,11 +163,11 @@ class TestObfuscation(unittest.TestCase):
         self.assertTrue(_fires(self.RULE, "powershell -EncodedCommand JABzAD0AJwBoAGkAJwA="))
 
     def test_bidi_char_triggers(self):
-        text = "safe text ‮ hidden ‬"
+        text = "safe text \u202E hidden \u202C"
         self.assertTrue(_fires(self.RULE, text))
 
     def test_zerowidth_triggers(self):
-        text = "surface​text"
+        text = "surface\u200Btext"
         self.assertTrue(_fires(self.RULE, text))
 
     def test_normal_base64_mention_does_not_trigger(self):

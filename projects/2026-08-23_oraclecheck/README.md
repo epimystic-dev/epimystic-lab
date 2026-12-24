@@ -56,7 +56,7 @@ Exit codes:
 |---|---|
 | `0` | healthy (no findings; or INFO-only under default settings) |
 | `1` | needs-attention (MEDIUM finding; or INFO under `--strict`; or unknown under default: no files scanned, or some input was not read) |
-| `2` | unhealthy (HIGH finding; or invalid CLI args; or unknown under `--strict`) |
+| `2` | unhealthy (HIGH finding; or invalid CLI args; or unknown under `--strict`; or an internal error) |
 
 The verdict rollup is monotonic: any HIGH finding forces `unhealthy`; any
 MEDIUM without HIGH forces `needs-attention`; INFO alone is `healthy` by
@@ -169,6 +169,10 @@ space in a path or a Cyrillic letter in an identifier prints as
   sometimes intentional (round-trip *is* the specification for a codec).
   Use `--disable` per-rule, or per-test targeted `# noqa`-style comments in
   the caller layer.
+- **Very long expressions.** If an expression is nested too deeply for Python or
+  for the rules, for example a chain of 1,000 additions, the file is listed under
+  `errors` as `expression nested too deeply to analyse` and none of its findings
+  is shown. Where the limit lies depends on the Python version.
 - **Not a test runner.** `oraclecheck` never executes tested code; it only
   reads bytes.
 - **Not a general secret detector.** Companion tools cover env drift,
@@ -199,8 +203,18 @@ open-source ecosystem.
 python -m unittest discover -s tests
 ```
 
-163 tests: parser + rules + scanner + verdict/report + CLI + fixture-driven
+The tests cover parser + rules + scanner + verdict/report + CLI + fixture-driven
 end-to-end.
+
+## Changes in 0.5.0
+
+- An expression that is nested too deeply is an error of its file, and the other
+  files are still judged. Before, it ended the run with a traceback and exit 1; on
+  Python 3.10 a chain of some 30,000 terms ended the interpreter itself.
+- A null byte in a test file is reported as `syntax error` on every Python version.
+  Before, it ended the run with a traceback on Python 3.10.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for warnings only.
 
 ## Changes in 0.4.0
 

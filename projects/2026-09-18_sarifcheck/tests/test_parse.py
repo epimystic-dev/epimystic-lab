@@ -97,7 +97,7 @@ class LoadJsonTests(unittest.TestCase):
         text = "[" * depth + "]" * depth
         doc, error, _ = load_json_document(text)
         self.assertIsNone(doc)
-        self.assertIsNotNone(error)
+        self.assertEqual(error, "nesting deeper than 256 levels at line 1 column 257")
 
     def test_top_level_array_parses(self):
         doc, error, _ = load_json_document("[1, 2]")

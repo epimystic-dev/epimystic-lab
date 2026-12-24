@@ -157,7 +157,7 @@ def _has_rationale(stripped_lower: str) -> bool:
 
 def parse_document(path: str, text: str) -> ParsedDocument:
     """Parse text into a ParsedDocument. Never raises on user content."""
-    if text.startswith("﻿"):
+    if text.startswith("\uFEFF"):
         text = text[1:]
     raw_lines = text.splitlines()
     doc = ParsedDocument(path=path, text=text)

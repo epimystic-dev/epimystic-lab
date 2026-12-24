@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Iterable, Iterator, Optional
+from typing import Any, Iterable, Iterator, Optional, Tuple, Union
+
+from jsonlsample import _jsonguard
 
 
 @dataclass(frozen=True)
@@ -21,28 +23,49 @@ class ParseErrorRecord:
     raw: str
 
 
-def iter_jsonl(source: Iterable[str]) -> Iterator[tuple[int, Any]]:
+def iter_jsonl(source: Iterable[Union[str, bytes]]) -> Iterator[tuple[int, Any]]:
     """Yield (line_number, record | ParseErrorRecord) for each non-blank line.
 
     Blank / whitespace-only lines are skipped. Line numbers are 1-based in
     the raw input (they count skipped blanks so error messages align with
-    the source file).
+    the source file). A line of bytes is decoded as UTF-8 here, so that one
+    bad byte is an error of its line only.
     """
     for line_number, raw in enumerate(source, start=1):
+        if isinstance(raw, (bytes, bytearray)):
+            try:
+                raw = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                bad = exc.object[exc.start]
+                yield (
+                    line_number,
+                    ParseErrorRecord(
+                        line_number=line_number,
+                        message=f"invalid UTF-8 at line {line_number} (byte 0x{bad:02X})",
+                        raw=raw.decode("utf-8", "backslashreplace").strip(),
+                    ),
+                )
+                continue
         stripped = raw.strip()
         if not stripped:
             continue
         try:
-            yield (line_number, json.loads(stripped))
-        except json.JSONDecodeError as exc:
-            yield (
-                line_number,
-                ParseErrorRecord(
-                    line_number=line_number,
-                    message=str(exc),
-                    raw=stripped,
-                ),
-            )
+            record = _jsonguard.loads(stripped)
+        except RecursionError:
+            message = f"nesting deeper than {_jsonguard.MAX_DEPTH} levels"
+        except ValueError as exc:  # also a number with thousands of digits
+            message = str(exc)
+        else:
+            yield (line_number, record)
+            continue
+        yield (
+            line_number,
+            ParseErrorRecord(
+                line_number=line_number,
+                message=message,
+                raw=stripped,
+            ),
+        )
 
 
 def _split_path(path: str) -> list[str]:
@@ -113,3 +136,31 @@ def path_missing(value: Any) -> bool:
 
 # Expose the missing sentinel for tests that need identity comparison.
 MISSING = _MISSING
+
+
+def _norm(value: Any) -> Any:
+    """Numbers in one form: ``1.0`` and ``-0.0`` become ``1`` and ``0``."""
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, list):
+        return [_norm(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _norm(v) for k, v in value.items()}
+    return value
+
+
+def canonical_key(value: Any) -> Tuple[str, ...]:
+    """Hashable identity by JSON type: ``true``, ``1`` and ``"1"`` differ; ``1``
+    and ``1.0`` are equal, and so are two NaN.
+    """
+
+    if value is None:
+        return ("null",)
+    if isinstance(value, bool):
+        return ("bool", str(value))
+    if isinstance(value, (int, float)):
+        # As text, because NaN differs from itself.
+        return ("num", json.dumps(_norm(value)))
+    if isinstance(value, str):
+        return ("str", value)
+    return ("json", json.dumps(_norm(value), sort_keys=True))

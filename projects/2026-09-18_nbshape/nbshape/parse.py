@@ -17,8 +17,11 @@ from __future__ import annotations
 import ast
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+
+from . import _jsonguard
 
 
 BOM = chr(0xFEFF)  # zero-width no-break space, the UTF-8 byte-order mark
@@ -204,7 +207,7 @@ def load_json_text(text: str) -> Tuple[Any, Optional[str]]:
     if not text.strip():
         return None, "file is empty"
     try:
-        return json.loads(text), None
+        return _jsonguard.loads(text), None
     except RecursionError:
         return None, "JSON nesting is too deep to parse"
     except ValueError as exc:
@@ -385,12 +388,45 @@ def demagic(source: str) -> Demagicked:
     )
 
 
+# On Python 3.10 a very long expression exhausts the stack of the interpreter
+# itself, which no except clause can catch. The parser therefore gets a thread
+# with a larger stack. Windows rejects 256 MiB. Every level of nesting takes at
+# least one character, so a short source does not need the thread: the shortest
+# one that failed on the normal stack had more than 60,000 characters.
+_PARSER_STACK_BYTES = 64 * 1024 * 1024
+_SHORT_SOURCE = 10000
+
+
+def _ast_parse(source: str, filename: str = "<unknown>") -> ast.Module:
+    """ast.parse() with a stack that is large enough. Raises what ast.parse() raises."""
+    if len(source) <= _SHORT_SOURCE:
+        return ast.parse(source, filename=filename)
+    outcome: list = []
+
+    def work() -> None:
+        try:
+            outcome.append(ast.parse(source, filename=filename))
+        except BaseException as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=work)
+    previous = threading.stack_size(_PARSER_STACK_BYTES)
+    try:
+        worker.start()
+    finally:
+        threading.stack_size(previous)
+    worker.join()
+    if isinstance(outcome[0], BaseException):
+        raise outcome[0]
+    return outcome[0]
+
+
 def parse_python(source: str) -> Tuple[Optional[ast.AST], Optional[str]]:
     """ast.parse a de-magicked cell body. Returns (tree, error_or_None). Never raises."""
     if source is None:
         return None, "no source"
     try:
-        return ast.parse(source), None
+        return _ast_parse(source), None
     except SyntaxError as exc:
         return None, "SyntaxError: " + short(exc.msg if exc.msg else exc, 90)
     except (ValueError, MemoryError, RecursionError) as exc:

@@ -1,20 +1,20 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sarifcheck"
-version = "0.2.0"
+version = "0.3.0"
 description = "Offline static linter for SARIF 2.1.0 result files (absolute host paths, unresolvable rule references, missing fingerprints, documented ingest ceilings)."
 readme = "README.md"
 requires-python = ">=3.9"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     {name = "a human-machine hybrid intelligence"}
 ]
 keywords = ["sarif", "static-analysis", "code-scanning", "linter", "security", "hygiene", "oasis"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.9",

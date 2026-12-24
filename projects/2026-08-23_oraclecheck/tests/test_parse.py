@@ -172,7 +172,7 @@ class TestParseHelpers(unittest.TestCase):
         self.assertFalse(is_call_to(c, "g"))
 
     def test_strip_bom(self):
-        BOM = "﻿"
+        BOM = "\uFEFF"
         self.assertEqual(strip_bom(BOM + "hello"), "hello")
         self.assertEqual(strip_bom("hello"), "hello")
         self.assertEqual(strip_bom(""), "")

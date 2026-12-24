@@ -8,14 +8,52 @@ user source.
 from __future__ import annotations
 
 import ast
+import threading
 from typing import Iterable, Optional
 
 
-def parse_source(source: str, path: str = "<source>") -> Optional[ast.Module]:
-    """Parse source to an ast.Module, or None on SyntaxError."""
+# On Python 3.10 a very long expression exhausts the stack of the interpreter
+# itself, which no except clause can catch. The parser therefore gets a thread
+# with a larger stack. Windows rejects 256 MiB. Every level of nesting takes at
+# least one character, so a short source does not need the thread: the shortest
+# one that failed on the normal stack had more than 60,000 characters.
+_PARSER_STACK_BYTES = 64 * 1024 * 1024
+_SHORT_SOURCE = 10000
+
+
+def _ast_parse(source: str, filename: str = "<unknown>") -> ast.Module:
+    """ast.parse() with a stack that is large enough. Raises what ast.parse() raises."""
+    if len(source) <= _SHORT_SOURCE:
+        return ast.parse(source, filename=filename)
+    outcome: list = []
+
+    def work() -> None:
+        try:
+            outcome.append(ast.parse(source, filename=filename))
+        except BaseException as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=work)
+    previous = threading.stack_size(_PARSER_STACK_BYTES)
     try:
-        return ast.parse(source, filename=path)
-    except SyntaxError:
+        worker.start()
+    finally:
+        threading.stack_size(previous)
+    worker.join()
+    if isinstance(outcome[0], BaseException):
+        raise outcome[0]
+    return outcome[0]
+
+
+def parse_source(source: str, path: str = "<source>") -> Optional[ast.Module]:
+    """Parse source to an ast.Module, or None if it is not valid Python.
+
+    Raises RecursionError or MemoryError if it is nested too deeply.
+    """
+    try:
+        return _ast_parse(source, path)
+    except (SyntaxError, ValueError):
+        # ValueError covers a null byte on Python 3.10.
         return None
 
 
@@ -200,7 +238,7 @@ def contains_reference_to_sut(node: ast.AST, sut_module: Optional[str]) -> bool:
     return False
 
 
-_BOM = "﻿"
+_BOM = "\uFEFF"
 
 
 def strip_bom(text: str) -> str:

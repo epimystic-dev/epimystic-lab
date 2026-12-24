@@ -118,7 +118,7 @@ def _unknown_codes(codes: Sequence[str]) -> List[str]:
     return [code for code in codes if code not in known]
 
 
-def main(argv: Optional[Sequence[str]] = None, stdout=None, stderr=None) -> int:
+def _main(argv: Optional[Sequence[str]] = None, stdout=None, stderr=None) -> int:
     if stdout is None:
         stdout = sys.stdout
     if stderr is None:
@@ -218,3 +218,13 @@ def main(argv: Optional[Sequence[str]] = None, stdout=None, stderr=None) -> int:
 
     verdict = compute_verdict(result, strict=args.strict)
     return exit_code_for(verdict, strict=args.strict, hard_error=bool(result.errors))
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("sarifcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2

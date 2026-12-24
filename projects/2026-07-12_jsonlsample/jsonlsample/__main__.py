@@ -18,7 +18,8 @@ Options:
 Exit codes:
     0  success
     1  no records emitted (empty input or full rejection)
-    2  parse error surfaced (unless --skip-parse-errors given)
+    2  parse error surfaced (unless --skip-parse-errors given), usage or I/O
+       error, or internal error
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Iterator, Sequence, TextIO
+from typing import BinaryIO, Iterator, Sequence, TextIO
 
 from jsonlsample import __version__
 from jsonlsample.sample import (
@@ -35,7 +36,13 @@ from jsonlsample.sample import (
     reservoir_sample,
     stratified_reservoir_sample,
 )
-from jsonlsample.stream import ParseErrorRecord, iter_jsonl, path_missing, resolve_path
+from jsonlsample.stream import (
+    ParseErrorRecord,
+    canonical_key,
+    iter_jsonl,
+    path_missing,
+    resolve_path,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -106,10 +113,12 @@ def _dump(rec) -> str:
     return json.dumps(rec) + "\n"
 
 
-def _open_input(path: str) -> TextIO:
+def _open_input(path: str) -> BinaryIO:
     if path == "-":
-        return sys.stdin
-    return open(path, "r", encoding="utf-8")
+        # The bytes, so that stdin is read as UTF-8 like a file. A caller may
+        # have replaced sys.stdin with a text stream that has no buffer.
+        return getattr(sys.stdin, "buffer", sys.stdin)
+    return open(path, "rb")
 
 
 def _partition(
@@ -183,13 +192,7 @@ def run(argv: Sequence[str], stdout: TextIO = None, stderr: TextIO = None) -> in
                 val = resolve_path(record, path)
                 if path_missing(val):
                     return ("__missing__", path)
-                # Non-hashable values (dicts / lists) fall back to a JSON
-                # canonical form so grouping remains deterministic.
-                try:
-                    hash(val)
-                except TypeError:
-                    return ("__json__", json.dumps(val, sort_keys=True))
-                return val
+                return canonical_key(val)
 
             picked = stratified_reservoir_sample(
                 records_iter, ns.per_group, key_fn, seed=ns.seed
@@ -199,7 +202,7 @@ def run(argv: Sequence[str], stdout: TextIO = None, stderr: TextIO = None) -> in
                 emitted += 1
 
     finally:
-        if stream is not sys.stdin:
+        if ns.input != "-":
             stream.close()
 
     if errors and not ns.skip_parse_errors:
@@ -210,7 +213,14 @@ def run(argv: Sequence[str], stdout: TextIO = None, stderr: TextIO = None) -> in
 
 
 def main() -> None:
-    sys.exit(run(sys.argv[1:]))
+    """Run the command. A crash exits with 2, because 1 means "no records emitted"."""
+    try:
+        code = run(sys.argv[1:])
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("jsonlsample: internal error: %s: %s\n" % (type(exc).__name__, text))
+        code = 2
+    sys.exit(code)
 
 
 if __name__ == "__main__":

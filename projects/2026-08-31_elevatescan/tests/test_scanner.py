@@ -9,7 +9,7 @@ from elevatescan.scanner import discover, read_text, scan_path, strip_bom
 
 class TestStripBom(unittest.TestCase):
     def test_strips_bom(self):
-        self.assertEqual(strip_bom("﻿hello"), "hello")
+        self.assertEqual(strip_bom("\uFEFFhello"), "hello")
 
     def test_leaves_non_bom(self):
         self.assertEqual(strip_bom("hello"), "hello")

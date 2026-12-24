@@ -32,7 +32,7 @@ growth in a specific instruction file so a maintainer knows when to prune.
 pip install .
 ```
 
-The package has zero runtime dependencies and works on Python 3.8+.
+The package has zero runtime dependencies and works on Python 3.9+.
 
 ## Use
 
@@ -78,7 +78,7 @@ nothing when there is nothing to look at:
 $ agentmdlint examples/healthy_AGENTS.md 2>/dev/null | wc -c
 0
 $ agentmdlint examples/healthy_AGENTS.md 2>&1 >/dev/null
-agentmdlint 0.2.1
+agentmdlint 0.3.0
 root: examples/healthy_AGENTS.md
 files: 1 scanned / 1 seen
 verdict: healthy (exit 0)
@@ -105,6 +105,7 @@ crash a legacy console and cannot conceal the character it is echoing.
 | `unhealthy`       | 2            | 2               |
 | `unknown`         | 1            | 2               |
 | missing path      | 2            | 2               |
+| internal error    | 2            | 2               |
 
 INFO-only findings do not change the exit code by default; under `--strict`
 they promote the verdict to `needs-attention`.
@@ -170,8 +171,10 @@ All thresholds are CLI flags with conservative defaults:
   headings, fenced code blocks, and list items -- enough for classification,
   not enough for reflow.
 - English-heavy. The imperative-modal list is English-language conventional.
-- Line and column numbers refer to the on-disk file after UTF-8 BOM strip and
-  after latin-1 fallback on decode failure.
+- A file is read as UTF-8, or as UTF-16 or UTF-32 if it starts with that
+  byte-order mark; damaged characters become U+FFFD. Other text that is not valid
+  UTF-8 is read as latin-1. Line and column numbers refer to the decoded text
+  without the byte-order mark.
 - Rule AGENTMD-004 (missing rationale) is heuristic and lives at INFO severity
   precisely because rationale placement is stylistic; treat it as guidance,
   not a hard error.
@@ -206,6 +209,16 @@ two-stage pre-flight.
 by the framing in "CLAUDE.md Growth" (arXiv 2608.11095, 2026-08-11). The
 paper's methodology, benchmark, and any reference code were not consulted.
 `agentmdlint` is not affiliated with or endorsed by the paper's authors.
+
+## Changes in 0.3.0
+
+- Files in UTF-16 or UTF-32 with a byte-order mark, which some Windows programs
+  write, are decoded and linted. Before, they were read as latin-1, so that almost
+  no rule could match.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for warnings only.
+- Python 3.9 is the oldest supported version, because the setuptools releases that
+  can build the package need it.
 
 ## License
 

@@ -180,7 +180,7 @@ class TestSubjectNormalisation(unittest.TestCase):
 
 class TestBOM(unittest.TestCase):
     def test_bom_stripped(self):
-        text = "﻿# Title\n\nprose\n"
+        text = "\uFEFF# Title\n\nprose\n"
         doc = parse_document("t.md", text)
         self.assertTrue(doc.lines[0].is_heading)
 

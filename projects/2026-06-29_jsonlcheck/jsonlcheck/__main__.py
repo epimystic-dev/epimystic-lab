@@ -33,7 +33,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     opts = Options(
@@ -63,6 +63,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             if issue.severity == Severity.ERROR:
                 any_error = True
     return 1 if any_error else 0
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "errors in the input"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("jsonlcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 if __name__ == "__main__":  # pragma: no cover

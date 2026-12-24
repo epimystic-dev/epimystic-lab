@@ -87,7 +87,7 @@ Findings roll up into one verdict, and the verdict maps to the exit code:
 - INFO only -> `healthy` (exit 0), or `needs-attention` (exit 1) with `--strict`
 - No findings, every file scored -> `healthy` (exit 0)
 - No files found at all -> `unknown` (exit 1; exit 2 with `--strict`)
-- Path does not exist -> stderr diagnostic, exit 2
+- Path does not exist, or an internal error -> stderr diagnostic, exit 2
 
 HIGH and MEDIUM outrank `unknown` on purpose: if one notebook in a directory
 scored and was unhealthy, the run is unhealthy even when a sibling file was
@@ -208,7 +208,7 @@ becomes `unknown`.
 python -m unittest discover -s tests
 ```
 
-486 tests. Every rule has a positive fixture that fires it, a negative fixture
+Every rule has a positive fixture that fires it, a negative fixture
 beside it that must not, and a `--disable` case. The suite covers the rule table
 and registry invariants, the magic pre-pass, the conformance gate, scanner
 discovery and byte caps, verdict precedence and the exit-code contract, both
@@ -218,10 +218,10 @@ shared lab contract, and an adversarial suite: empty file, whitespace-only file,
 not-JSON, truncated JSON, top-level array, number, string and null, null bytes,
 invalid UTF-8, `cells` as an object, `outputs` as a string, `execution_count` as
 a string and as a boolean, a numeric cell id, 4000-deep nesting, a 200,000
-character line, 400 cells, non-ASCII and CJK and emoji source, a right-to-left
-override, a directory named like a notebook, a dangling path, and a symlink
-loop. The tool must never traceback; it must produce a diagnostic and a sane
-exit code.
+character line, 400 cells, an expression of 50,000 terms, non-ASCII and CJK and
+emoji source, a right-to-left override, a directory named like a notebook, a
+dangling path, and a symlink loop. The tool must never traceback; it must
+produce a diagnostic and a sane exit code.
 
 No secret-shaped literal is committed anywhere in this repository. The strings
 the NBK-006 detection tests need are assembled at test time from sub-16
@@ -339,6 +339,15 @@ Specifically: the rule tables and source of `pynblint`, `julynter`, `nbqa`, and
 **Not affiliated with or endorsed by** the authors of any paper cited here, the
 maintainers of any tool named here, Project Jupyter, or any hosted notebook
 service.
+
+## Changes in 0.5.0
+
+- A very long expression in a cell, some 30,000 terms, no longer ends the
+  interpreter on Python 3.10. The cell is analysed, or NBK-015 reports it.
+- JSON nested deeper than 256 levels is not read, on every Python version, and
+  the notebook is `unknown`. Before, the limit depended on the Python version.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for warnings only.
 
 ## Changes in 0.4.0
 

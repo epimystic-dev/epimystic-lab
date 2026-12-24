@@ -4,9 +4,11 @@ Reads a line-delimited JSON stream one line at a time, yielding structured
 Issue records. The reader never accumulates lines in memory beyond the line
 currently being parsed.
 
-Checks performed (all on by default; each can be disabled via Options):
+Checks performed (all on by default; all but the first two can be disabled
+via Options):
 
     parse           per-line JSON parse (line:column on failure)
+    nesting depth   reject arrays and objects nested deeper than 256 levels
     bom             reject byte-order marks at the start of file or a line
     blank_lines     reject blank or whitespace-only lines
     nan_inf         reject NaN / Infinity / -Infinity numeric literals
@@ -30,13 +32,17 @@ import gzip
 import io
 import json
 import os
+import zlib
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import IO, Iterable, Iterator, List, Optional, Sequence, Union
 
+from ._jsonguard import MAX_DEPTH, check_depth
+
 PathLike = Union[str, "os.PathLike[str]"]
 
-_UTF8_BOM = "﻿"
+_UTF8_BOM = "\uFEFF"
+_TOO_DEEP = f"nesting deeper than {MAX_DEPTH} levels"
 _TOP_LEVEL_TYPES = {
     "object": dict,
     "array": list,
@@ -84,19 +90,23 @@ class Options:
 
 # ---------- duplicate-key-rejecting JSON decoder ----------
 
+class _DuplicateKey(ValueError):
+    pass
+
+
 def _no_dup_object_pairs(pairs: List[tuple]) -> dict:
     """object_pairs_hook for json.loads that rejects duplicate keys."""
     seen: dict = {}
     for k, v in pairs:
         if k in seen:
-            raise ValueError(f"duplicate object key: {k!r}")
+            raise _DuplicateKey(f"duplicate object key: {k!r}")
         seen[k] = v
     return seen
 
 
 # ---------- control-char detector ----------
 
-# RFC 8259 §7: unescaped characters U+0000..U+001F are forbidden inside a
+# RFC 8259 section 7: unescaped characters U+0000..U+001F are forbidden inside a
 # JSON string. The json module accepts them when strict=False (its default
 # is True, but the error message is generic). We pre-scan the raw bytes for
 # control chars inside string contexts and surface a clearer error.
@@ -169,9 +179,10 @@ def iter_lines(stream: IO[str]) -> Iterator[tuple]:
             # gzip raises this when the stream ends before the end-of-stream
             # marker; treat as truncated input rather than a crash.
             raise _ReadError(lineno + 1, "read-error", f"truncated input: {exc}") from exc
-        except OSError as exc:
-            # BadGzipFile (subclass of OSError) surfaces mid-stream when the
-            # gzip data is corrupt past the header; also covers general I/O.
+        except (OSError, zlib.error) as exc:
+            # BadGzipFile (subclass of OSError) or zlib.error surfaces
+            # mid-stream when the gzip data is corrupt past the header;
+            # also covers general I/O.
             raise _ReadError(lineno + 1, "read-error", f"read failed: {exc}") from exc
         if not raw:
             return
@@ -276,23 +287,36 @@ def check_stream(stream: IO[str], *, options: Optional[Options] = None) -> Itera
         if not opts.control_chars:
             parse_kwargs["strict"] = False
         try:
+            # How deep json.loads can go depends on the Python version.
+            # check_depth sets one limit; RecursionError is the net below it.
+            check_depth(body)
             value = json.loads(body, **parse_kwargs)
+        except RecursionError:
+            yield from emit(Issue(
+                line=lineno,
+                column=None,
+                code="nesting-depth",
+                message=_TOO_DEEP,
+            ))
+            if opts.max_issues and issued >= opts.max_issues:
+                return
+            continue
         except json.JSONDecodeError as e:
             yield from emit(Issue(
                 line=lineno,
                 column=e.colno,
-                code="parse-error",
+                code="nesting-depth" if e.msg == _TOO_DEEP else "parse-error",
                 message=f"{e.msg}",
             ))
             if opts.max_issues and issued >= opts.max_issues:
                 return
             continue
         except ValueError as e:
-            # duplicate-key hook raises ValueError
+            # From the hook, or a number with more digits than Python converts.
             yield from emit(Issue(
                 line=lineno,
                 column=None,
-                code="duplicate-key",
+                code="duplicate-key" if isinstance(e, _DuplicateKey) else "parse-error",
                 message=str(e),
             ))
             if opts.max_issues and issued >= opts.max_issues:

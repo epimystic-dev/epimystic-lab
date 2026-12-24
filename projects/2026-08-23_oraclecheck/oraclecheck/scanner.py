@@ -121,16 +121,19 @@ def scan_tree(root: str, config: Config) -> Tuple[List[ScanResult], List[str]]:
             result.error = err
             results.append(result)
             continue
-        module = parse_source(text or "", f)
-        if module is None:
-            result.error = "syntax error"
-            results.append(result)
-            continue
         # Per-file SUT hint; fall back to config.sut_module if set.
         sut = config.sut_module or infer_sut_module(f)
         per_file_cfg = _with_sut(config, sut)
-        findings = evaluate_module(module, text or "", f, per_file_cfg)
-        result.findings = findings
+        try:
+            module = parse_source(text or "", f)
+            if module is None:
+                result.error = "syntax error"
+            else:
+                result.findings = evaluate_module(module, text or "", f, per_file_cfg)
+        except (RecursionError, MemoryError):
+            # The rules walk an expression recursively, so they can give up
+            # on one that the parser accepted.
+            result.error = "expression nested too deeply to analyse"
         results.append(result)
     return results, incomplete
 

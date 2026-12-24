@@ -63,6 +63,7 @@ for those extensions.
 | 1 | `needs-attention` - MEDIUM findings only |
 | 1 | `unknown` - no file found, `--max-files` left files out, or a run references external property files; exit 2 with `--strict` |
 | 2 | `unhealthy` - at least one HIGH finding, or the input could not be read |
+| 2 | invalid command line, or an internal error |
 
 Findings go to **stdout**; all labels, summaries and diagnostics go to
 **stderr**, so `python -m sarifcheck --json x.sarif | jq` is safe.
@@ -135,6 +136,8 @@ hygiene shapes, deterministically, offline.
   others, or change them.
 * It **does not detect attacks**, and a clean run is not a safety certificate.
 * It executes nothing it reads and opens no network connection.
+* It **refuses a file nested deeper than 256 levels** (exit 2), because how deep
+  Python can parse depends on its version.
 
 **Known false-positive modes.**
 
@@ -180,6 +183,15 @@ scanner or platform named above.
 ## Tests
 
     python -m unittest discover -s tests
+
+## Changes in 0.3.0
+
+- A file nested deeper than 256 levels is refused on every Python version, with
+  line and column. Before, the limit was that of the running Python.
+- A `--limits-file` that is nested too deeply is a usage error (exit 2) instead of
+  a traceback.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for warnings only.
 
 ## Changes in 0.2.0
 

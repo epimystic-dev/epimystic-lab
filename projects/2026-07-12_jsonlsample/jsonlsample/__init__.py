@@ -7,7 +7,7 @@ from jsonlsample.sample import (
 )
 from jsonlsample.stream import ParseErrorRecord, iter_jsonl, resolve_path
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 __all__ = [
     "ParseErrorRecord",

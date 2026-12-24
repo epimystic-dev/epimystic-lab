@@ -56,7 +56,7 @@ Findings roll up into a single **verdict**:
 - A file that cannot be read -> `unhealthy` (exit 2)
 - No files scanned -> `unknown` (exit 1 default, exit 2 `--strict`)
 - A file read only in part, or files left out, no HIGH or MEDIUM -> `unknown`
-- Path does not exist -> stderr + exit 2
+- Path does not exist, or an internal error -> stderr + exit 2
 
 ## Install
 
@@ -142,6 +142,11 @@ verdict-based exit code, `--json` for CI, honest about scope and limits.
 - **Text-only.** It reads `*.md`, `*.txt`, `*.json`, `*.jsonl`, `*.yaml`,
   `*.yml` by default. It does not sniff binary, does not follow imports, does
   not decode base64, does not fetch URLs, does not execute anything.
+- **Encodings.** A file is read as UTF-8, or as UTF-16 or UTF-32 if it starts
+  with that byte-order mark. A damaged file of that kind counts as unreadable.
+  An undamaged one is also searched as UTF-8, so that a mark in front of a
+  plain text hides nothing. In other text the bytes that are not valid UTF-8 are
+  replaced, so that one stray byte hides nothing either.
 - **Per-file byte cap** (default 1 MiB) and **per-run file cap** (default
   1000) are hard bounds. A longer file is searched up to the cap. Content
   beyond either cap is listed in `incomplete`, and the verdict is then not
@@ -165,6 +170,17 @@ class), arXiv 2608.27146 (tool outputs becoming commands), and arXiv
 attack corpora, and per-paper measurement code were **not** consulted. This
 project is not affiliated with or endorsed by any of the cited authors, their
 institutions, or any AI vendor or product.
+
+## Changes in 0.5.0
+
+- Files in UTF-16 or UTF-32 with a byte-order mark, which some Windows programs
+  write, are decoded and searched. Before, they were read as latin-1, so that no
+  rule could match, and the verdict was `healthy`.
+- Such a file that is damaged cannot be read: `unhealthy` (exit 2).
+- One byte that is not valid UTF-8 no longer hides invisible characters. Before,
+  it made the tool read the whole file as latin-1, where they look like letters.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for warnings only.
 
 ## Changes in 0.4.0
 

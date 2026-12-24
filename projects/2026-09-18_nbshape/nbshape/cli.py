@@ -71,7 +71,7 @@ def _print_rules(stream) -> None:
         stream.write(r.id + " " + r.severity.value + " " + r.title + "\n")
 
 
-def main(argv: Optional[Sequence[str]] = None, stdout=None, stderr=None) -> int:
+def _main(argv: Optional[Sequence[str]] = None, stdout=None, stderr=None) -> int:
     """Entry point. Returns the process exit code; never raises on bad input."""
     if stdout is None:
         stdout = sys.stdout
@@ -139,3 +139,13 @@ def main(argv: Optional[Sequence[str]] = None, stdout=None, stderr=None) -> int:
 
     verdict = compute_verdict(result, strict=args.strict)
     return exit_code_for(verdict, strict=args.strict)
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("nbshape: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2

@@ -252,7 +252,7 @@ class TestESC008Hidden(unittest.TestCase):
         self.assertFalse(_fire("ESC-008", text))
 
     def test_zero_width_space_fires(self):
-        text = "line one\nab​cd\nline three"
+        text = "line one\nab\u200Bcd\nline three"
         self.assertTrue(_fire("ESC-008", text))
 
     def test_no_zero_width_no_comment_does_not_fire(self):

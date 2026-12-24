@@ -73,17 +73,17 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
     try:
-        baseline_f = open(args.baseline, "r", encoding="utf-8", newline="")
+        baseline_f = open(args.baseline, "rb")
     except OSError as exc:
         print(f"jsonldiff: cannot read baseline {args.baseline}: {exc}", file=sys.stderr)
         return 2
     try:
-        candidate_f = open(args.candidate, "r", encoding="utf-8", newline="")
+        candidate_f = open(args.candidate, "rb")
     except OSError as exc:
         baseline_f.close()
         print(
@@ -125,6 +125,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.exit_code and diffs:
         return 1
     return 0
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "differences found"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("jsonldiff: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 def _visible(text: str) -> str:

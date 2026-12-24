@@ -56,7 +56,9 @@ Exit codes:
 * `0` -- clean run (also the default when differences exist and `--exit-code`
   is not passed, so you can pipe the output without the script failing);
 * `1` -- differences found *and* `--exit-code` was requested;
-* `2` -- I/O error or JSON parse error somewhere in either file.
+* `2` -- I/O or internal error, or a line somewhere in either file that is not
+  valid UTF-8, not valid JSON, or nested deeper than 256 levels. The other lines
+  are still compared.
 
 ## What a difference looks like
 
@@ -120,7 +122,7 @@ CI pipeline. Add `--exit-code` to fail the job when differences remain.
 | `removed` | `path` in baseline only (negative delta) |
 | `missing_in_baseline` | whole record absent from baseline (line mode: candidate has extra lines; key mode: candidate has an unmatched key) |
 | `missing_in_candidate` | whole record absent from candidate |
-| `parse_error_baseline` | line failed to parse in the baseline file (or key mode found a duplicate / missing key) |
+| `parse_error_baseline` | line failed to parse in the baseline file: invalid JSON, invalid UTF-8, or nested deeper than 256 levels (or key mode found a duplicate / missing key) |
 | `parse_error_candidate` | line failed to parse in the candidate file |
 
 ## Library
@@ -136,8 +138,9 @@ for change in diff_files("baseline.jsonl", "candidate.jsonl", key="id"):
 diffs = diff_records({"a": 1}, {"a": 2})
 # [Change(kind='changed', path='a', position=0, baseline=1, candidate=2)]
 
-# Stream: any iterable of text lines.
-with open("a.jsonl") as a, open("b.jsonl") as b:
+# Stream: any iterable of lines, as text or as UTF-8 bytes. In a file opened
+# in binary mode, a byte that is not valid UTF-8 is an error of its line only.
+with open("a.jsonl", "rb") as a, open("b.jsonl", "rb") as b:
     for change in diff_streams(a, b, ignore=["timestamp"]):
         ...
 ```
@@ -151,9 +154,16 @@ with open("a.jsonl") as a, open("b.jsonl") as b:
 * **Numbers** follow JSON's single-number model: `1` and `1.0` compare equal.
   Booleans are distinct from integers even though Python treats `True == 1`
   as true.
+* **NaN**, which Python writes for undefined scores, equals NaN, so a file never
+  differs from itself. `Infinity` equals `Infinity`.
 * **Type mismatches** at a path (dict where a list was expected) are reported
   as a single `changed` event at the containing path -- the tool does not try
   to recurse into a shape mismatch.
+* **Lines** end with a line feed, with or without a carriage return before it.
+  A lone carriage return does not end a line.
+* **Keys** are compared by the same rules: `1`, `true`, `"1"` and `null` are four
+  different keys, `1` and `1.0` are one, and so are `[1]` and `[1.0]`. Messages
+  show a key in its JSON spelling.
 * **Key mode** buffers the *baseline* into memory (one entry per record) and
   streams the candidate. For very large baselines pass `--max-diffs` to bail
   out early or split the input.
@@ -170,6 +180,21 @@ rule. Not an unordered-set comparator. Not a merge tool.
 **Trade-off.** The engine walks both records fully; for records of ~10^4
 keys the diff cost is proportional. If you routinely diff single JSONL rows
 with millions of nested keys, you want a purpose-built structural diff.
+
+## Changes in 0.2.0
+
+* A line that is not valid UTF-8 is a parse error of that line (exit 2), with
+  its line number and the byte. Before, it ended the run with a traceback and
+  exit code 1, the code for "differences found".
+* The same holds for a line nested deeper than 256 levels, and for a number with
+  more digits than Python converts. Some Python versions could read deeper lines.
+* A lone carriage return no longer separates lines.
+* NaN equals NaN. Before, a file that contains NaN differed from itself.
+* In key mode, `true` and `1` are different keys, and so are `false` and `0`.
+  Before, they were reported as duplicates. The lists `[1]` and `[1.0]` are the
+  same key now.
+* An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for "differences found".
 
 ## License
 

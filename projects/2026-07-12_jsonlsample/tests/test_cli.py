@@ -129,6 +129,28 @@ class TestCLI(unittest.TestCase):
         # 3 records emitted: 2 in group 'a' + 1 in the missing group.
         self.assertEqual(len(stdout.getvalue().splitlines()), 3)
 
+    def _one_per_group(self, labels):
+        """The labels of a sample with one record per group, in JSON spelling."""
+        path = self._mkfile([])
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines('{"l": %s}\n' % label for label in labels)
+        stdout = io.StringIO()
+        self.assertEqual(run([path, "--stratify", "l"], stdout=stdout, stderr=io.StringIO()), 0)
+        return [line[len('{"l": '):-1] for line in stdout.getvalue().splitlines()]
+
+    def test_stratify_groups_by_json_type(self):
+        sample = self._one_per_group(["true", "1", "1.0", "false", "0", '"1"'])
+        self.assertEqual(len(sample), 5)
+        self.assertEqual([sample[0]] + sample[2:], ["true", "false", "0", '"1"'])
+        self.assertIn(sample[1], ("1", "1.0"))
+
+    def test_stratify_values_inside_lists_and_undefined_numbers(self):
+        labels = ["[1]", "[true]", "NaN", '"NaN"', "[NaN]", '["NaN"]', "Infinity", "-Infinity", "null"]
+        self.assertEqual(self._one_per_group(labels), labels)
+        for pair in (["[1]", "[1.0]"], ["NaN", "NaN"], ["0", "-0.0"],
+                     ['{"a": 1, "b": 2}', '{"b": 2, "a": 1.0}']):
+            self.assertEqual(len(self._one_per_group(pair)), 1, pair)
+
     def test_parse_error_exit_2(self):
         # Handcrafted bad JSONL.
         path = self._mkfile([])

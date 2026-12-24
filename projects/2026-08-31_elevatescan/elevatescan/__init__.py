@@ -8,7 +8,7 @@ Zero-dep Python stdlib linter. See README.md for scope and honest limits.
 # If assignment happened after the submodule imports (the pre-0.3.0 layout),
 # `from .report import ...` would load report.py while the package was still
 # half-initialized and `elevatescan.__version__` would not yet exist.
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 from .types import Severity, Verdict, Finding, ScanResult
 from .config import Config, DEFAULT_GLOBS, DEFAULT_MAX_FILES, DEFAULT_MAX_BYTES

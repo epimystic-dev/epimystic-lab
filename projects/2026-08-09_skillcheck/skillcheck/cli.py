@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None, *, stdout=None, stderr=None) -> int:
+def _main(argv: Optional[List[str]] = None, *, stdout=None, stderr=None) -> int:
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     parser = build_parser()
@@ -105,6 +105,16 @@ def main(argv: Optional[List[str]] = None, *, stdout=None, stderr=None) -> int:
         stdout.write("\n")
 
     return code
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("skillcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 if __name__ == "__main__":

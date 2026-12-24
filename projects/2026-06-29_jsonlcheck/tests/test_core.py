@@ -95,7 +95,7 @@ class BlankLines(unittest.TestCase):
 
 class BomChecks(unittest.TestCase):
     def test_bom_at_start_of_first_line_is_flagged(self):
-        text = "﻿" + '{"a":1}\n'
+        text = "\uFEFF" + '{"a":1}\n'
         issues = _issues(text)
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0].code, "bom")
@@ -103,13 +103,13 @@ class BomChecks(unittest.TestCase):
         self.assertEqual(issues[0].column, 1)
 
     def test_bom_can_be_disabled(self):
-        text = "﻿" + '{"a":1}\n'
+        text = "\uFEFF" + '{"a":1}\n'
         issues = _issues(text, bom=False)
         self.assertEqual(issues, [])
 
     def test_bom_does_not_stop_parse(self):
         # after we strip the BOM the rest must still parse.
-        text = "﻿" + '{"a":1}\n' + '{"b":2}\n'
+        text = "\uFEFF" + '{"a":1}\n' + '{"b":2}\n'
         issues = _issues(text)
         self.assertEqual([i.code for i in issues], ["bom"])
 

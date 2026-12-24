@@ -35,7 +35,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def _main(argv: Optional[List[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
@@ -109,6 +109,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         sys.stdout.write(text_output)
     return exit_code
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("oraclecheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 if __name__ == "__main__":

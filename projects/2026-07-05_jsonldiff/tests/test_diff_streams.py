@@ -106,6 +106,27 @@ class KeyMode(unittest.TestCase):
         kinds = [x.kind for x in c]
         self.assertIn("parse_error_baseline", kinds)
 
+    def test_keys_are_compared_by_json_type(self):
+        ids = ["1", "true", '"1"', "null", "0", "false", "[1]", "[true]", "NaN", '"NaN"',
+               "[NaN]", '["NaN"]', "Infinity", "-Infinity", "1.5", "[]", "{}"]
+        s = "".join('{"id": %s, "v": 0}\n' % i for i in ids)
+        self.assertEqual(run(s, s, key="id"), [])
+        backwards = "".join(reversed(s.splitlines(keepends=True)))
+        self.assertEqual(run(s, backwards, key="id"), [])
+
+    def test_equal_keys_in_another_spelling(self):
+        for first, second in (("1", "1.0"), ("0", "-0.0"), ("[1]", "[1.0]"), ("NaN", "NaN"),
+                              ('{"a": 1, "b": [2]}', '{"b": [2.0], "a": 1.0}')):
+            c = run('{"id": %s}\n{"id": %s}\n' % (first, second), "", key="id")
+            self.assertEqual(
+                [x.kind for x in c], ["parse_error_baseline", "missing_in_candidate"], first
+            )
+
+    def test_a_duplicate_is_shown_in_json_spelling(self):
+        for key in ("true", "null", '"x"', '{"a": false}'):
+            c = run('{"id": %s}\n' % key * 2, "", key="id")
+            self.assertEqual(c[0].baseline, "duplicate key %s at baseline line 2" % key)
+
 
 if __name__ == "__main__":
     unittest.main()

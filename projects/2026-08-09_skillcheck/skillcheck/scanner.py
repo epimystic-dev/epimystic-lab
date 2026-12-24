@@ -2,12 +2,14 @@
 
 Discovers the skill, agent and instruction files of a repo checkout at any
 depth, in a deterministic order and up to a file limit, and reads each file
-with a size cap and UTF-8 (with latin-1 fallback) decoding. Whatever is left
+with a size cap. A byte-order mark says that a file is UTF-16 or UTF-32;
+any other file is UTF-8, and a byte that is none is replaced. Whatever is left
 out is named in the report. Independent of the rules engine.
 """
 
 from __future__ import annotations
 
+import codecs
 import os
 from fnmatch import fnmatchcase
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -171,28 +173,75 @@ def discover_skill_files(
     return [path for path, _ in discover_candidates(root, exclude)][:max_files]
 
 
-def read_skill_file(path: str) -> Tuple[Optional[str], Optional[str]]:
-    """Return (text, error). Enforces FILE_SIZE_CAP_BYTES, strips UTF-8 BOM,
-    falls back to latin-1 on decode failure.
+# UTF-32 comes first: its little-endian mark starts with the UTF-16 one.
+_WIDE_ENCODINGS = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+def wide_readings(data: bytes, final: bool = True) -> List[str]:
+    """Decode text that starts with a UTF-16 or UTF-32 byte-order mark.
+
+    Returns [] for other text. Two texts are returned: what the mark says, and
+    the bytes as UTF-8. A program that ignores the mark sees the second one,
+    so two bytes in front of a plain text must not hide it from the rules.
+    Raises UnicodeDecodeError if the text is damaged. `final` is False if the
+    end of the file is missing, which may cut the last character in two.
+    """
+    for mark, encoding in _WIDE_ENCODINGS:
+        if data.startswith(mark):
+            plain = data.decode("utf-8", "replace")
+            try:
+                text = codecs.getincrementaldecoder(encoding)().decode(data, final=final)
+            except UnicodeDecodeError:
+                # A line feed or a space in such a text holds a zero byte.
+                # Without any, this is other text that begins like a mark.
+                if b"\x00" in data:
+                    raise
+                return []
+            return [text, plain]
+    return []
+
+
+def _read_readings(path: str) -> Tuple[List[str], Optional[str]]:
+    """Return (texts, error). There is more than one text only for UTF-16 and
+    UTF-32; see wide_readings(). Enforces FILE_SIZE_CAP_BYTES, strips UTF-8
+    BOM, replaces the bytes of other text that are not valid UTF-8.
     """
     try:
         size = os.path.getsize(path)
     except OSError as e:
-        return None, f"cannot stat {path}: {e}"
+        return [], f"cannot stat {path}: {e}"
     if size > FILE_SIZE_CAP_BYTES:
-        return None, f"file too large ({size} > {FILE_SIZE_CAP_BYTES}): {path}"
+        return [], f"file too large ({size} > {FILE_SIZE_CAP_BYTES}): {path}"
     try:
         with open(path, "rb") as f:
             raw = f.read()
     except OSError as e:
-        return None, f"cannot read {path}: {e}"
+        return [], f"cannot read {path}: {e}"
+    try:
+        readings = wide_readings(raw)
+    except UnicodeDecodeError as e:
+        return [], f"cannot decode {path}: {e}"
+    if readings:
+        return readings, None
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
-        text = raw.decode("latin-1", errors="replace")
-    return text, None
+        # One stray byte must not hide what is encoded correctly around it.
+        text = raw.decode("utf-8", "replace")
+    return [text], None
+
+
+def read_skill_file(path: str) -> Tuple[Optional[str], Optional[str]]:
+    """Return (text, error). The text is None if there is an error."""
+    readings, err = _read_readings(path)
+    return (readings[0] if readings else None), err
 
 
 def scan_path(
@@ -222,14 +271,15 @@ def scan_path(
             "candidate files; raise --max-files"
         )
     for f, is_definition in candidates[:max_files]:
-        text, err = read_skill_file(f)
+        readings, err = _read_readings(f)
         if err is not None:
             errors.append(err)
             continue
         files_used.append(f)
-        all_findings.extend(evaluate_text(text, f))
+        for text in readings:
+            all_findings.extend(evaluate_text(text, f))
         if is_definition:
-            all_findings.extend(evaluate_structural(text, f))
+            all_findings.extend(evaluate_structural(readings[0], f))
     all_findings.sort(key=Finding.sort_key)
     return _finalize(Report(
         verdict=Verdict.UNKNOWN,

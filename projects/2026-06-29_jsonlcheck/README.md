@@ -23,6 +23,7 @@ LLM training sets, eval logs, and config dumps:
 | UTF-8 BOM at start of line | parse error with cryptic message | flagged with code `bom`, then stripped |
 | Unescaped control characters inside a string | parse error with vague position | reported with the exact column |
 | Blank or whitespace-only lines | n/a (per-line validator's job) | flagged |
+| Arrays or objects nested deeper than 256 levels | accepted or `RecursionError`, depending on the Python version | reported with code `nesting-depth`, on every version |
 | Missing trailing newline at EOF | n/a | warning (POSIX-friendly) |
 
 `jsonlcheck` was written for the realistic case where the JSONL file is
@@ -61,7 +62,7 @@ python -m jsonlcheck [paths...] [flags]
 | `--quiet` | Suppress per-issue output; only set the exit code. |
 
 **Exit codes:** `0` (clean or warnings only), `1` (one or more errors),
-`2` (CLI usage error from `argparse`).
+`2` (CLI usage error from `argparse`, or an internal error).
 
 ## Example
 
@@ -113,6 +114,8 @@ Each `Issue` has: `line` (1-based), `column` (1-based or `None`), `code`
   parsed lines into `jsonschema` or `pydantic`.
 - **Encoding is assumed to be UTF-8** (per RFC 7464 §3). Files in another
   encoding need to be transcoded first; this tool will not autodetect.
+- **Nesting:** a line nested deeper than 256 levels is an error (code
+  `nesting-depth`) and is not parsed. There is no flag to turn this off.
 - **Line terminators recognized:** LF and CRLF. A bare CR is treated as part
   of the line body.
 - **Streaming:** memory use is bounded by the longest single line, not the
@@ -129,7 +132,19 @@ Each `Issue` has: `line` (1-based), `column` (1-based or `None`), `code`
 python -m unittest discover -s tests
 ```
 
-68 tests, no external dependencies.
+The tests have no external dependencies.
+
+## Changes in 0.2.0
+
+- A line nested deeper than 256 levels is reported with the new code
+  `nesting-depth` (exit 1). Before, it ended the run with a traceback on some
+  Python versions, and the files after it were not read.
+- A `.gz` file that is damaged in the middle is reported as `read-error`
+  instead of ending the run with a traceback.
+- A number with more digits than Python converts (4,300) has the code
+  `parse-error`. It had the code `duplicate-key`.
+- An internal error ends with exit code 2 and one line on stderr. Before, it ended
+  with a traceback and exit code 1, the code for errors in the input.
 
 ## License
 

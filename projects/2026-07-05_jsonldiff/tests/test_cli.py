@@ -97,6 +97,23 @@ class CLIBehavior(CLIFixture):
         self.assertEqual(records[0]["key"], "b")
 
 
+class SameFileTwice(CLIFixture):
+    def test_a_file_never_differs_from_itself(self):
+        examples = Path(__file__).resolve().parent.parent / "examples"
+        files = [str(p) for p in examples.glob("*.jsonl")]
+        self.assertTrue(files)
+        files.append(self._write(
+            "undefined.jsonl",
+            '{"id":1,"bleu":NaN}\n{"id":true,"bleu":[Infinity,-Infinity,-0.0]}\n',
+        ))
+        for f in files:
+            for mode in ([], ["--key", "id"]):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = main([f, f, "--exit-code"] + mode)
+                self.assertEqual((rc, out.getvalue()), (0, ""), f)
+
+
 class VersionFlag(unittest.TestCase):
     """Parity with every other CLI in the lab: `--version` prints
     `jsonldiff <version>` on stdout and exits 0. CI consumers and the
