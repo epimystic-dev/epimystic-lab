@@ -66,20 +66,23 @@ Findings roll up into a single **verdict**:
 - An error (see below) -> `unhealthy` (exit 2), whatever the findings
 - No files scanned, or none of them could be parsed -> `unknown` (exit 1 default, exit 2 `--strict`)
 - Files left out at `--max-files`, no HIGH or MEDIUM -> `unknown`
-- Path does not exist -> stderr + exit 2
+- Path does not exist, a usage error, or an internal error -> stderr + exit 2
 
 ### Files that cannot be read
 
-The input is JSON, with or without comments and trailing commas, or JSONL. A
-file that cannot be parsed, or is larger than `--max-bytes`, is an **error** if
+The input is JSON, with or without comments and trailing commas, or JSONL, in
+UTF-8 and nested no deeper than 256 levels. A file that cannot be parsed, is not
+valid UTF-8, or is larger than `--max-bytes`, is an **error** if
 it was named on the command line or its text contains one of the keys
 `delegations`, `credentials`, `permitted_agents`, `authorization`, `tools`. A
-file that cannot be opened is always an error. Any other file that does not
-parse is probably test data or a template: it is counted in `files_unparsed`,
-listed under `unparsed` in the JSON report, and an error only with `--strict`.
-The same goes for a file above `--max-bytes` in whose first `--max-bytes` bytes
-none of these keys appears. Such a file does not change the verdict, so use
-`--strict` or a larger `--max-bytes` where that matters.
+file that cannot be opened, or whose JSON is nested too deeply, is always an
+error. Any other file of this kind is probably test data or a template: it is
+counted in `files_unparsed`, listed under `unparsed` in the JSON report, and an
+error only with `--strict`. The same goes for a file above `--max-bytes` in whose
+first `--max-bytes` bytes none of these keys appears. Such a file does not change
+the verdict, so use `--strict` or a larger `--max-bytes` where that matters. A
+file that is not valid UTF-8 is still read as Latin-1, so its findings are
+reported as well.
 
 ## Install
 
@@ -215,6 +218,21 @@ categories). The authors' reference code, empirical datasets, subject
 harnesses, and per-paper measurement code were **not** consulted. This
 project is not affiliated with or endorsed by any of the cited authors,
 their institutions, or any AI vendor or product.
+
+## Changes in 0.5.0
+
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A file that is not valid UTF-8 is treated like one that cannot be parsed: an
+  error (exit 2), or only counted if it does not look like a delegation
+  configuration. It is still read as Latin-1, so that the rules run. Before,
+  nothing said so.
+- JSON nested deeper than 256 levels is an error (exit 2), on every Python
+  version and in a folder scan too. Before, the result depended on the version.
+- A credential or tool whose name is not a string is checked like any other.
+  Before, it ended the run with a traceback.
+- In a folder, a file in UTF-16 that holds one of the relevant keys is an error.
+  Before, the keys were not recognised and the file was only counted.
 
 ## Changes in 0.4.0
 

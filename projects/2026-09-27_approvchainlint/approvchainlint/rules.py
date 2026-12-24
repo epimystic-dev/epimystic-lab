@@ -21,6 +21,7 @@ hidden by default and shown only under --include-info / --strict.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -328,10 +329,11 @@ def _entry_has_sticky(entry: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def _entry_ttl(entry: Dict[str, Any]) -> Optional[int]:
+def _entry_ttl(entry: Dict[str, Any]) -> Optional[float]:
     v = entry.get("ttl_seconds")
     if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return int(v)
+        # 1e999 is valid JSON and is read as infinity, which has no int().
+        return v if isinstance(v, float) and math.isinf(v) else int(v)
     return None
 
 
@@ -898,21 +900,22 @@ def all_rule_ids() -> Tuple[str, ...]:
     return tuple(r.id for r in REGISTRY)
 
 
-def run_all(doc: Any, text: str, path: str, options: Options) -> List[Finding]:
+def run_all(doc: Any, text: str, path: str,
+            options: Options) -> Tuple[List[Finding], List[str]]:
+    """Run every enabled rule. Returns (findings, errors).
+
+    A rule that crashes is an error, because the file was not checked for
+    it. The other rules still run.
+    """
     out: List[Finding] = []
+    errors: List[str] = []
     for rule in REGISTRY:
         if rule.id in options.disabled:
             continue
         try:
             out.extend(rule.check(doc, text, path, options))
         except Exception as exc:  # keep the scan going on a rule bug
-            out.append(Finding(
-                rule_id=rule.id,
-                severity=Severity.INFO,
-                path=path,
-                prop="",
-                line=1, column=1,
-                message=f"rule crashed: {type(exc).__name__}: {exc}",
-                snippet="",
-            ))
-    return out
+            errors.append(
+                f"{path}: rule {rule.id} crashed: {type(exc).__name__}: {exc}"
+            )
+    return out, errors

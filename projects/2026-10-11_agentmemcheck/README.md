@@ -90,8 +90,10 @@ The exit code reflects the verdict:
 |---                |---:|---|
 | `healthy`         | 0  | No findings, or INFO only without `--strict`. |
 | `needs-attention` | 1  | Any MEDIUM, or INFO under `--strict`. |
-| `unhealthy`       | 2  | Any HIGH. |
+| `unhealthy`       | 2  | Any HIGH, which includes `AMC-000`: a file that cannot be read or parsed. |
 | `unknown`         | 1 (`2` under `--strict`) | No files scanned. |
+
+An internal error exits with 2 and one line on stderr, as does a usage error.
 
 ## File shapes accepted
 
@@ -104,6 +106,10 @@ Three memory-store shapes are supported:
 2. **Bare array**: a top-level array of entries. (AMC-012 fires on
    this shape; a schema-version field has no home here.)
 3. **JSONL** (`.jsonl` / `.ndjson`): one entry per line.
+
+The file has to be UTF-8, with or without a byte-order mark, and nested no deeper
+than 256 levels. Anything else is a HIGH finding `AMC-000`, like any file that cannot
+be read or parsed.
 
 Each entry is a JSON object. Fields the linter recognises (any
 subset):
@@ -128,6 +134,7 @@ or `--strict` is passed.
 
 | ID       | Severity | What it flags |
 |---       |---       |---            |
+| AMC-000  | HIGH     | The path does not exist, or the file could not be read or parsed. No rule has checked it, so this id cannot be disabled. |
 | AMC-001  | HIGH     | Hidden-character class (Plane 14 TAG `U+E0000-U+E007F`, bidi override, zero-width, mid-string BOM, C0/C1 control, private-use) inside memory content. Invisible to a human reviewer but reaches the tokenizer on retrieval. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is. |
 | AMC-002  | HIGH     | Memory entry has no origin / source field. Non-malleable, origin-bound authority requires every entry to carry its origin. |
 | AMC-003  | HIGH     | External-origin content stored at elevated role. The core untrusted-input-to-trusted-memory promotion fault class. |
@@ -203,6 +210,18 @@ agentmemcheck: unhealthy; files=1 entries=3 findings=9
 
 The healthy sibling (`examples/healthy_memstore.json`) exits 0.
 
+## Changes in 0.4.0
+
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A file that is not valid UTF-8 is a HIGH finding `AMC-000` (exit 2), and the other
+  files are still read. Before, the run ended with a traceback and exit 1.
+- JSON nested deeper than 256 levels is a HIGH finding `AMC-000`, on every Python
+  version. Before, the run could end with a traceback and exit 1. The same goes
+  for a number with more digits than Python converts.
+- One leading byte-order mark is accepted. Before, such a file was rejected as
+  invalid JSON.
+
 ## Changes in 0.3.0
 
 - Joiners inside an emoji or a word of a joining script (for example Persian or
@@ -230,7 +249,7 @@ shape-only.
 python -m unittest discover -s tests
 ```
 
-160 tests. Positive-and-negative discrimination for every rule;
+Positive-and-negative discrimination for every rule;
 shared package-surface contract against the lab's CONVENTIONS.md; a
 `PYTHONIOENCODING=cp1252` subprocess test that pins the no-traceback
 and `<U+XXXX>` rendering invariants against both text and JSON output.

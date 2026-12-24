@@ -75,7 +75,8 @@ the walker matches these file names by default: `settings.json`,
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
 | 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, or a read/parse error |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule that crashed |
+| 2 | A usage error, or an internal error: the run did not finish, and stderr says so in one line |
 
 Findings go to **stdout**; summary lines, errors, and the verdict go
 to **stderr**, so `python -m approvchainlint --json p.json | jq` is
@@ -148,6 +149,22 @@ implementation of an approval-chain linter was read, vendored, or
 mirrored. The tool is an independent implementation and is not
 affiliated with or endorsed by any tool vendor, registry, or research
 group, including the authors of arXiv 2609.28586.
+
+## Changes in 0.3.0
+
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A crash inside one rule is an error (exit 2) that names the rule, and the other
+  rules still run. Before, it was an INFO finding, hidden by default, and the file
+  could be called healthy.
+- A `ttl_seconds` too large for a float, such as `1e999`, is reported by AC-002.
+  Before, it made that rule crash.
+- A file that is not valid UTF-8 is an error (exit 2) that names the first bad
+  byte. The file is still read as Latin-1, so that the rules run. Before, nothing
+  said so.
+- JSON nested deeper than 256 levels is an error (exit 2), on every Python
+  version. Before, the run could end with a traceback and exit 1. The same goes
+  for a number with more digits than Python converts.
 
 ## Changes in 0.2.0
 

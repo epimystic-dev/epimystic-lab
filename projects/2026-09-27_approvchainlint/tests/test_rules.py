@@ -11,7 +11,9 @@ import unittest
 from approvchainlint.rules import REGISTRY, REGISTRY_BY_ID, run_all, all_rule_ids
 from approvchainlint.types import Options, Severity
 
-from tests.support import make_sticky_secret, make_high_entropy_token, scan_dict, rule_ids
+from tests.support import (
+    make_high_entropy_token, make_sticky_secret, rule_ids, scan_dict, scan_string,
+)
 
 
 BASE_HEALTHY = {
@@ -137,6 +139,15 @@ class Rule001WildcardSubprocess(unittest.TestCase):
 
 
 class Rule002StickyNoTtl(unittest.TestCase):
+    def test_a_ttl_that_is_read_as_infinity_fires(self):
+        for extra in ("", ', "sticky": true'):
+            with self.subTest(extra=extra):
+                err, f = scan_string(
+                    '{"approvals": [{"tool": "read_docs", "approved": true, '
+                    '"ttl_seconds": 1e999' + extra + "}]}")
+                self.assertIsNone(err)
+                self.assertIn("AC-002", rule_ids(f))
+
     def test_sticky_true_fires(self):
         _err, f = scan_dict(_with_approvals(
             {"tool": "x", "scope": "Bash(x)", "sticky": True, "capabilities": ["subprocess"]}

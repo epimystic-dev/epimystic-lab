@@ -54,7 +54,10 @@ def scan_string(content: str, path: str = "in-memory.json",
     doc, err = load_json(content)
     if err is not None:
         return err, []
-    return None, run_all(doc, content, path, options)
+    findings, errors = run_all(doc, content, path, options)
+    if errors:
+        raise AssertionError(errors)
+    return None, findings
 
 
 def scan_dict(obj: Dict[str, Any], path: str = "in-memory.json",

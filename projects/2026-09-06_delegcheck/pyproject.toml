@@ -1,20 +1,20 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "delegcheck"
-version = "0.4.0"
+version = "0.5.0"
 description = "Offline static linter for agent-delegation configuration files (MCP-style descriptors, agent manifests, tool registries)."
 readme = "README.md"
 requires-python = ">=3.9"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     {name = "a human-machine hybrid intelligence"}
 ]
 keywords = ["agent", "delegation", "mcp", "authorization", "linter", "static-analysis"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.9",

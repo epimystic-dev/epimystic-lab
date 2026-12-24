@@ -54,6 +54,7 @@ server is even started for the first time.
 
 | ID | Severity | What it flags |
 |---|---|---|
+| MTC-000 | HIGH   | The path does not exist, or the file could not be read or parsed. No rule has checked it, so this id cannot be disabled. |
 | MTC-001 | HIGH   | Tool description contains Unicode TAG block characters (U+E0000 to U+E007F). Plane 14 Tags render as nothing in approval dialogs but reach the model's tokenizer. The tags in the flags of England, Scotland and Wales are not flagged. |
 | MTC-002 | HIGH   | Tool description contains bidi override characters (U+202A to U+202E, U+2066 to U+2069). Can reorder visible text away from wire order. |
 | MTC-003 | HIGH   | Tool description contains zero-width characters (U+200B, U+200C, U+200D, U+2060) or a mid-string BOM (U+FEFF not at offset 0). Concealment surface. Joiners inside emoji and between two letters of a joining script are not flagged; one at the end of a word, next to a digit or a Latin letter, or inside an emoji newer than the Unicode table of the running Python still is. |
@@ -67,7 +68,7 @@ server is even started for the first time.
 | MTC-011 | HIGH   | Tool `name` field itself contains TAG, bidi, zero-width, control, or PUA codepoints. The name is a higher-trust surface than the description; concealment here contaminates the primary approval anchor. |
 | MTC-012 | INFO   | Tool description is empty, very short (<10 chars), or very long (>1500 chars). An underdocumentation or adversarial-loading surface. Hidden by default; surface with `--include-info` or `--strict`. |
 
-Severity split: **5 HIGH** (MTC-001, 002, 003, 006, 011) /
+Severity split of the twelve rules: **5 HIGH** (MTC-001, 002, 003, 006, 011) /
 **6 MEDIUM** (MTC-004, 005, 007, 008, 009, 010) / **1 INFO** (MTC-012).
 
 Verdict rollup is deterministic (Convention B from the lab's
@@ -78,6 +79,8 @@ Verdict rollup is deterministic (Convention B from the lab's
 - Only INFO -> **healthy** (exit 0) default, **needs-attention** (exit 1) with `--strict`.
 - No findings, files scanned -> **healthy** (exit 0).
 - No files scanned -> **unknown** (exit 1 default, exit 2 with `--strict`).
+
+An internal error exits with 2 and one line on stderr, as does a usage error.
 
 ## Install
 
@@ -146,6 +149,10 @@ Four tool-descriptor file shapes are supported:
 4. A single tool-descriptor object:
    `{"name": ..., "description": ..., ...}`
 
+The file has to be UTF-8, with or without a byte-order mark, and nested no deeper
+than 256 levels. Anything else is a HIGH finding `MTC-000`, like any file that cannot
+be read or parsed.
+
 ## Honest scope
 
 - The linter is **shape-only**. It cannot verify that the bytes a
@@ -175,6 +182,18 @@ Model Context Protocol JSON-RPC specification for the `tools/list`
 response shape. No reference implementation of either artifact was
 read, vendored, or mirrored. Not affiliated with or endorsed by the
 authors of the paper or of the field report.
+
+## Changes in 0.4.0
+
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A file that is not valid UTF-8 is a HIGH finding `MTC-000` (exit 2), and the other
+  files are still read. Before, the run ended with a traceback and exit 1.
+- JSON nested deeper than 256 levels is a HIGH finding `MTC-000`, on every Python
+  version. Before, the run could end with a traceback and exit 1. The same goes
+  for a number with more digits than Python converts.
+- One leading byte-order mark is accepted. Before, such a file was rejected as
+  invalid JSON.
 
 ## Changes in 0.3.0
 

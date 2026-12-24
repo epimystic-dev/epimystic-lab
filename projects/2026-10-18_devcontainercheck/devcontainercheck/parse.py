@@ -16,6 +16,10 @@ from __future__ import annotations
 import json
 from typing import Any, Optional, Tuple
 
+from . import _jsonguard
+
+BOM = "\ufeff"
+
 
 def strip_jsonc(text: str) -> str:
     """Return ``text`` with JSONC comments and trailing commas removed.
@@ -118,19 +122,40 @@ def _strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# json.loads() can run out of stack below the limit too, when its caller has
+# used most of it.
+_TOO_DEEP = (
+    f"nesting deeper than {_jsonguard.MAX_DEPTH} levels, "
+    "or than this Python can read"
+)
+
+
+def _parse_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
+    """json.loads() that reports bad input as (None, error)."""
+    try:
+        _jsonguard.check_depth(text)
+    except json.JSONDecodeError as e:
+        return None, f"{e.msg} at line {e.lineno} column {e.colno}"
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError as e:
+        return None, f"invalid JSON at line {e.lineno} column {e.colno}: {e.msg}"
+    except RecursionError:
+        return None, _TOO_DEEP
+    except ValueError as e:
+        # For example an integer with more digits than Python converts.
+        return None, f"invalid JSON: {e}"
+
+
 def load_text(content: str, path: str) -> Tuple[Optional[Any], Optional[str]]:
     """Parse devcontainer.json text (JSONC-aware).
 
-    Returns (document, error). On error ``document`` is None.
+    Returns (document, error). On error ``document`` is None. One leading
+    byte-order mark is dropped, as RFC 8259 allows.
     """
-    stripped = strip_jsonc(content)
-    try:
-        return json.loads(stripped), None
-    except json.JSONDecodeError as e:
-        return None, (
-            "invalid JSON at line " + str(e.lineno) + " column "
-            + str(e.colno) + ": " + e.msg
-        )
+    if content.startswith(BOM):
+        content = content[len(BOM):]
+    return _parse_json(strip_jsonc(content))
 
 
 def coerce_command_strings(value: Any) -> list:

@@ -9,6 +9,8 @@ import json
 import re
 from typing import Tuple
 
+from . import _jsonguard
+
 
 BOM = "\ufeff"
 
@@ -150,21 +152,55 @@ def _strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# json.loads() can run out of stack below the limit too, when its caller has
+# used most of it.
+_TOO_DEEP = (
+    f"nesting deeper than {_jsonguard.MAX_DEPTH} levels, "
+    "or than this Python can read"
+)
+
+
+def is_too_deep(reason: str) -> bool:
+    """True if load_json() or load_jsonl() gave the nesting as the reason."""
+    return reason.startswith("nesting deeper than ")
+
+
+def _check_text(text):
+    """Raise json.JSONDecodeError for text that is not handed to json.loads().
+
+    JSON cannot hold a NUL. It is looked for first, because in text that is
+    really UTF-16 some of the brackets are halves of other characters.
+    """
+    nul = text.find("\0")
+    if nul >= 0:
+        raise json.JSONDecodeError("invalid JSON (NUL character)", text, nul)
+    _jsonguard.check_depth(text)
+
+
+def _parse_json(text):
+    """json.loads() that reports bad input as (None, error)."""
+    try:
+        _check_text(text)
+    except json.JSONDecodeError as e:
+        return None, f"{e.msg} at line {e.lineno} column {e.colno}"
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError as e:
+        return None, f"invalid JSON at line {e.lineno} column {e.colno}: {e.msg}"
+    except RecursionError:
+        return None, _TOO_DEEP
+    except ValueError as e:
+        # For example an integer with more digits than Python converts.
+        return None, f"invalid JSON: {e}"
+
+
 def load_json(text: str):
     """Parse JSON text that may carry comments and trailing commas.
 
     Returns (document, error). Editors accept both in these files, so a
     comment must not switch the rules off. error is None on success.
     """
-    try:
-        return json.loads(strip_jsonc(strip_bom(text))), None
-    except json.JSONDecodeError as e:
-        return None, (
-            "invalid JSON at line " + str(e.lineno) + " column "
-            + str(e.colno) + ": " + e.msg
-        )
-    except (ValueError, TypeError, RecursionError) as e:
-        return None, "invalid JSON: " + str(e)
+    return _parse_json(strip_jsonc(strip_bom(text)))
 
 
 def load_json_or_none(text: str):
@@ -186,10 +222,13 @@ def load_jsonl(text: str):
         if not s:
             continue
         try:
+            _check_text(s)
             records.append((lineno, json.loads(s)))
         except json.JSONDecodeError as e:
             bad_lines.append((lineno, e.msg + " at column " + str(e.colno)))
-        except (ValueError, TypeError, RecursionError) as e:
+        except RecursionError:
+            bad_lines.append((lineno, _TOO_DEEP))
+        except (ValueError, TypeError) as e:
             bad_lines.append((lineno, str(e)))
     return records, bad_lines
 

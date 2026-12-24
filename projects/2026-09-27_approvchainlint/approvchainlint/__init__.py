@@ -2,7 +2,7 @@
 files. Zero dependencies. Python 3.10+.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .types import Severity, Verdict, Finding, ScanResult
 from .rules import REGISTRY, Check, Rule

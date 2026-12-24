@@ -12,17 +12,21 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import _jsonguard
+
 # Encoded as a Python escape so the source file itself is plain ASCII.
 BOM = "\ufeff"
 
 
-def read_text(path: str, max_bytes: int) -> str:
-    """Read a file as text.
+def read_text_checked(path: str, max_bytes: int) -> Tuple[str, Optional[int]]:
+    """Read a file as text. Returns (text, bad_byte).
 
     UTF-8 is tried first with the BOM stripped. Latin-1 is the final
-    fallback so a random byte sequence never raises. Bytes past
-    max_bytes are truncated; the caller is expected to warn.
+    fallback so a random byte sequence never raises; bad_byte is then the
+    offset of the first byte that is not valid UTF-8, otherwise None.
+    Bytes past max_bytes are truncated; the caller is expected to warn.
     """
+    bad_byte = None
     with open(path, "rb") as f:
         raw = f.read(max_bytes + 1)
     truncated = len(raw) > max_bytes
@@ -30,11 +34,17 @@ def read_text(path: str, max_bytes: int) -> str:
         raw = raw[:max_bytes]
     try:
         text = raw.decode("utf-8")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as exc:
+        bad_byte = exc.start
         text = raw.decode("latin-1")
     if text.startswith(BOM):
         text = text[len(BOM):]
-    return text
+    return text, bad_byte
+
+
+def read_text(path: str, max_bytes: int) -> str:
+    """The text of read_text_checked() without the offset."""
+    return read_text_checked(path, max_bytes)[0]
 
 
 def load_bytes(path: str, max_bytes: int) -> Tuple[str, Optional[str]]:
@@ -146,16 +156,38 @@ def _strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# json.loads() can run out of stack below the limit too, when its caller has
+# used most of it.
+_TOO_DEEP = (
+    f"nesting deeper than {_jsonguard.MAX_DEPTH} levels, "
+    "or than this Python can read"
+)
+
+
+def _parse_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
+    """json.loads() that reports bad input as (None, error)."""
+    try:
+        _jsonguard.check_depth(text)
+    except json.JSONDecodeError as e:
+        return None, f"{e.msg} at line {e.lineno} column {e.colno}"
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError as e:
+        return None, f"json decode error: {e.msg} at line {e.lineno} col {e.colno}"
+    except RecursionError:
+        return None, _TOO_DEEP
+    except ValueError as e:
+        # For example an integer with more digits than Python converts.
+        return None, f"json decode error: {e}"
+
+
 def load_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
     """Return (doc, err). doc is None on failure.
 
     Comments and trailing commas are accepted, because editors accept them
     in the settings.json and mcp.json files that a folder scan collects.
     """
-    try:
-        return json.loads(strip_jsonc(text)), None
-    except json.JSONDecodeError as e:
-        return None, f"json decode error: {e.msg} at line {e.lineno} col {e.colno}"
+    return _parse_json(strip_jsonc(text))
 
 
 def offset_to_line_col(text: str, offset: int) -> Tuple[int, int]:

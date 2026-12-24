@@ -19,13 +19,9 @@ Two contracts are locked here:
    These are exercised indirectly elsewhere in this suite via ``main(argv)``
    calls, but are collected here as one named contract test so a regression
    against CONVENTIONS.md surfaces in this file first. The clean/dirty
-   inputs are the shipped demonstration fixtures
-   (``examples/healthy_package.json`` / ``examples/weak_package.json``), so a
-   regression to those fixtures also trips.
-
-This module is deliberately invoked as ``tests.test_shared_contract`` so the
-package ``__init__`` runs and applies the tempdir redirect described in
-tests/support.py.
+   inputs are the shipped demonstration inputs
+   (``examples/healthy_package.json`` and the output of
+   ``examples/render_weak.py``), so a regression to those also trips.
 """
 
 from __future__ import annotations
@@ -34,8 +30,6 @@ import os
 import subprocess
 import sys
 import unittest
-
-from tests import support  # noqa: F401  (import for the tempdir redirect)
 
 import pjhookcheck
 from pjhookcheck.cli import main
@@ -46,11 +40,12 @@ PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES_DIR = os.path.join(PKG_DIR, "examples")
 
 
-def _run(*args: str) -> subprocess.CompletedProcess:
+def _run(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["PYTHONPATH"] = PKG_DIR + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.run(
         [sys.executable, "-m", "pjhookcheck", *args],
+        input=stdin,
         capture_output=True,
         text=True,
         env=env,
@@ -129,21 +124,21 @@ class SharedContractInvariants(unittest.TestCase):
         # cannot pass this test by accident: PJH-001 is a pjhookcheck-
         # specific rule code that can only appear if the tool actually ran
         # and produced its documented fetch-and-execute diagnostic against
-        # the `preinstall` hook in weak_package.json. PJH-001 is a purely
+        # the `preinstall` hook of the weak example. PJH-001 is a purely
         # lexical match over the hook body with no time, environment, or
         # filename dependency, so it fires deterministically everywhere.
         # This test asserts only the weaker CONVENTIONS.md-shared
         # "rc != 0 iff findings" invariant so a future change of exit-code
         # convention does not need to touch this file; the tighter rc=2
-        # assertion lives in tests/test_end_to_end.py.
-        path = os.path.join(EXAMPLES_DIR, "weak_package.json")
-        self.assertTrue(
-            os.path.isfile(path),
-            "examples/weak_package.json is a documented artifact; missing "
-            "here means the example fixture regressed and the README's "
-            "demonstration input no longer exists.",
+        # assertion lives in tests/test_cli.py. The weak example goes from
+        # one program to the other in memory, as in the README, because a
+        # virus scanner deletes it as a file.
+        weak = subprocess.run(
+            [sys.executable, os.path.join(EXAMPLES_DIR, "render_weak.py")],
+            capture_output=True, text=True, timeout=30,
         )
-        r = _run(path)
+        self.assertEqual(weak.returncode, 0, weak.stderr)
+        r = _run("-", stdin=weak.stdout)
         self.assertNotEqual(
             r.returncode,
             0,
@@ -154,8 +149,7 @@ class SharedContractInvariants(unittest.TestCase):
             "PJH-001",
             r.stdout,
             "expected pjhookcheck to emit the PJH-001 diagnostic for the "
-            "fetch-and-execute preinstall hook in weak_package.json; "
-            "instead stdout was: " + repr(r.stdout),
+            "fetch-and-execute preinstall hook of the weak example",
         )
 
 

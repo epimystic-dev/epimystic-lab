@@ -17,6 +17,10 @@ import json
 import os
 from typing import Any, Optional, Tuple
 
+from . import _jsonguard
+
+BOM = "\ufeff"
+
 
 def strip_jsonc(text: str) -> str:
     """Return ``text`` with JSONC comments and trailing commas removed."""
@@ -102,23 +106,46 @@ def _strip_trailing_commas(text: str) -> str:
     return "".join(out)
 
 
+# json.loads() can run out of stack below the limit too, when its caller has
+# used most of it.
+_TOO_DEEP = (
+    f"nesting deeper than {_jsonguard.MAX_DEPTH} levels, "
+    "or than this Python can read"
+)
+
+
+def _parse_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
+    """json.loads() that reports bad input as (None, error)."""
+    try:
+        _jsonguard.check_depth(text)
+    except json.JSONDecodeError as e:
+        return None, f"{e.msg} at line {e.lineno} column {e.colno}"
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError as e:
+        return None, f"invalid JSON at line {e.lineno} column {e.colno}: {e.msg}"
+    except RecursionError:
+        return None, _TOO_DEEP
+    except ValueError as e:
+        # For example an integer with more digits than Python converts.
+        return None, f"invalid JSON: {e}"
+
+
 def load_text(content: str, path: str) -> Tuple[Optional[Any], Optional[str]]:
     """Parse a renovate config file (JSONC-aware).
 
-    Returns (document, error). On error ``document`` is None.
+    Returns (document, error). On error ``document`` is None. One leading
+    byte-order mark is dropped, as RFC 8259 allows.
 
     When the path ends in ``package.json`` and the document carries a
     top-level ``renovate`` key, we unwrap and return just the renovate
     sub-document; everything else is treated as the document itself.
     """
-    stripped = strip_jsonc(content)
-    try:
-        doc = json.loads(stripped)
-    except json.JSONDecodeError as e:
-        return None, (
-            "invalid JSON at line " + str(e.lineno) + " column "
-            + str(e.colno) + ": " + e.msg
-        )
+    if content.startswith(BOM):
+        content = content[len(BOM):]
+    doc, err = _parse_json(strip_jsonc(content))
+    if err is not None:
+        return None, err
     base = os.path.basename(path).lower()
     if base == "package.json" and isinstance(doc, dict):
         inner = doc.get("renovate")

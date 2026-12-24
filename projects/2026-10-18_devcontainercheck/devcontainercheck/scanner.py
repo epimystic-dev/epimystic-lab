@@ -58,7 +58,7 @@ def scan_text(content: str, path: str, options: Options) -> ScanResult:
                 message=err,
                 pointer="<root>",
                 path=path,
-                hint="file is not valid JSON / JSONC",
+                hint="file could not be read as JSON / JSONC",
             )],
             files_scanned=1,
             verdict=Verdict.UNHEALTHY,
@@ -74,7 +74,9 @@ def scan_file(path: str, options: Options) -> ScanResult:
     try:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
+        # A binary or non-UTF-8 file is unreadable input, reported as a finding like any other
+        # unreadable file rather than as a traceback.
         return ScanResult(
             findings=[Finding(
                 rule_id="DC-000",

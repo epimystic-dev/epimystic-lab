@@ -51,8 +51,8 @@ def _print_rules(stream) -> None:
         stream.write(r.id + " " + r.severity.value + " " + r.description + "\n")
 
 
-def main(argv: Optional[Sequence[str]] = None,
-         stdout=None, stderr=None) -> int:
+def _main(argv: Optional[Sequence[str]] = None,
+          stdout=None, stderr=None) -> int:
     if stdout is None:
         stdout = sys.stdout
     if stderr is None:
@@ -120,3 +120,13 @@ def main(argv: Optional[Sequence[str]] = None,
             stdout.write(text_output)
 
     return rc
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("mcpservercheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2

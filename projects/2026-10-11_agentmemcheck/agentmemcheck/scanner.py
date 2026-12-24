@@ -28,7 +28,7 @@ def scan_text(
                 entry_id="",
                 pointer="<root>",
                 path=path,
-                hint="file is not valid JSON or JSONL",
+                hint="file could not be read as JSON or JSONL",
             )],
             files_scanned=1,
             entries_scanned=0,
@@ -52,7 +52,9 @@ def scan_file(path: str, options: Options) -> ScanResult:
     try:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
+        # A binary or non-UTF-8 file is unreadable input, reported as a finding like any other
+        # unreadable file rather than as a traceback.
         return ScanResult(
             findings=[Finding(
                 rule_id="AMC-000",

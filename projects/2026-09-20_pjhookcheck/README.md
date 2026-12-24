@@ -37,8 +37,11 @@ lifecycle-hook command lines and dependency-specifier shapes.
 
     git clone <this repo>
     cd projects/2026-09-20_pjhookcheck
-    python -m pjhookcheck examples/healthy_package.json    # rc 0
-    python -m pjhookcheck examples/weak_package.json       # rc 2, findings on stdout
+    python -m pjhookcheck examples/healthy_package.json              # rc 0
+    python examples/render_weak.py | python -m pjhookcheck -         # rc 2, findings on stdout
+
+The weak example is printed by a script and not stored as a file, because virus
+scanners take it for real malware and delete it. Do not save its output.
 
 No install step is required to run it - it is standard-library only. To
 install it as a command:
@@ -52,7 +55,9 @@ install it as a command:
 
 `PATH` may be a `.json` file or a directory. When it is a directory the
 walker matches `package.json` and `**/package.json` by default; add
-`--glob PATTERN` to widen.
+`--glob PATTERN` to widen. The path `-` reads one `package.json` from
+standard input, which the report calls `<stdin>`; a file with that name is
+`./-`.
 
 | Flag | Effect |
 |---|---|
@@ -73,7 +78,8 @@ walker matches `package.json` and `**/package.json` by default; add
 | 0 | `healthy` - no findings at or above the active severity filter |
 | 1 | `needs-attention` - MEDIUM findings only (or INFO under `--include-info`) |
 | 1 | `unknown` - no matching file, or `--max-files` left files out; with `--strict` this is `unhealthy` |
-| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, or a read/parse error |
+| 2 | `unhealthy` - at least one HIGH finding, INFO under `--strict`, a path that does not exist, a file above `--max-bytes`, text that is not valid UTF-8, JSON nested deeper than 256 levels, any other read/parse error, or a rule that crashed |
+| 2 | A usage error, or an internal error: the run did not finish, and stderr says so in one line |
 
 Findings go to **stdout**; all labels, summaries, and diagnostics go to
 **stderr**, so `python -m pjhookcheck --json p.json | jq` is safe.
@@ -137,12 +143,13 @@ defects the rules encode, not "safe."
 
     python -m unittest discover -s tests
 
-At time of writing the suite is 180 tests: types invariants, parse
-helpers, per-rule positive-plus-negative discrimination across all
-twelve rules with an adversarial-fixture-fires-every-rule global
-invariant, scanner discovery and single-file behaviour, verdict rollup
-and exit-code mapping, text and JSON report determinism, and
-`python -m pjhookcheck` subprocess smoke tests.
+The suite covers types invariants, parse helpers, per-rule
+positive-plus-negative discrimination across all twelve rules with a
+weak-example-fires-every-rule global invariant, scanner discovery,
+single-file and standard-input behaviour, verdict rollup and exit-code
+mapping, text and JSON report determinism, and `python -m pjhookcheck`
+subprocess smoke tests. One test fails if a file with a HIGH finding is
+stored under `examples/` or `tests/fixtures/`.
 
 ## Provenance
 
@@ -157,6 +164,24 @@ Empirical Study of Supply-Chain Defects in AI Coding-Agent
 Configurations"). No reference implementation of an install-hook linter
 was read, vendored, or mirrored. The tool is not affiliated with or
 endorsed by any package manager, registry, or research group.
+
+## Changes in 0.3.0
+
+- The path `-` reads one `package.json` from standard input. Before, `-` was a
+  file name.
+- `examples/weak_package.json` is gone, because virus scanners deleted it after a
+  clone. `examples/render_weak.py` prints a weak example instead.
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A crash inside one rule is an error (exit 2) that names the rule, and the other
+  rules still run. Before, it was an INFO finding, hidden by default, and the file
+  could be called healthy.
+- A file that is not valid UTF-8 is an error (exit 2) that names the first bad
+  byte. The file is still read as Latin-1, so that the rules run. Before, nothing
+  said so.
+- JSON nested deeper than 256 levels is an error (exit 2), on every Python
+  version. Before, the run could end with a traceback and exit 1. The same goes
+  for a number with more digits than Python converts.
 
 ## Changes in 0.2.0
 

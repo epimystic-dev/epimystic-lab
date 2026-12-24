@@ -51,19 +51,22 @@ Verdict rollup is deterministic:
 
 ## Files that cannot be read
 
-The input is JSON, with or without comments and trailing commas, or JSONL. A
-file that cannot be parsed, or is larger than `--max-bytes`, is an **error** if
+The input is JSON, with or without comments and trailing commas, or JSONL, in
+UTF-8 and nested no deeper than 256 levels. A file that cannot be parsed, is not
+valid UTF-8, or is larger than `--max-bytes`, is an **error** if
 
 - it was named on the command line,
 - its name contains `mcp`, or
 - its text contains one of the keys `mcpServers`, `servers`, `command`, `args`.
 
-A file that cannot be opened is always an error. Any other file that does not
-parse is probably test data or a template: it is counted in `files_unparsed`,
-listed under `unparsed` in the JSON report, and an error only with `--strict`.
-The same goes for a file above `--max-bytes` in whose first `--max-bytes` bytes
-none of these keys appears. Such a file does not change the verdict, so use
-`--strict` or a larger `--max-bytes` where that matters.
+A file that cannot be opened, or whose JSON is nested too deeply, is always an
+error. Any other file of this kind is probably test data or a template: it is
+counted in `files_unparsed`, listed under `unparsed` in the JSON report, and an
+error only with `--strict`. The same goes for a file above `--max-bytes` in whose
+first `--max-bytes` bytes none of these keys appears. Such a file does not change
+the verdict, so use `--strict` or a larger `--max-bytes` where that matters. A
+file that is not valid UTF-8 is still read as Latin-1, so its findings are
+reported as well.
 
 ## Install
 
@@ -84,7 +87,8 @@ mcpservercheck --list-rules       # print rules and exit
 mcpservercheck --version
 ```
 
-Exit codes: `0` healthy, `1` needs-attention / unknown, `2` unhealthy / usage error.
+Exit codes: `0` healthy, `1` needs-attention / unknown, `2` unhealthy / usage error /
+internal error (the run did not finish; stderr says so in one line).
 
 In the text report, hidden characters render as `<U+XXXX>` (a zero-width
 space in a path or in a server name, env key or command prints as
@@ -106,7 +110,7 @@ mcpservercheck examples/healthy_mcp.json               # zero findings
 python -m unittest discover -s tests
 ```
 
-238 tests: per-rule positive+negative across all ten rules with
+The suite covers per-rule positive+negative across all ten rules with
 adversarial-vs-clean discrimination, registry invariants, container-shape
 detection (`mcpServers` / `servers` / nested `mcp.servers` / bare-top-level),
 scanner (read_text UTF-8 / BOM-strip / latin-1 fallback / max-bytes cap;
@@ -199,6 +203,19 @@ subject client, or per-paper measurement code was consulted.
 **Not affiliated with or endorsed by** the papers' authors, the CVE
 reporters, the standards / research bodies cited, any MCP client, any MCP
 server, or any AI / dev-tool vendor.
+
+## Changes in 0.5.0
+
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A file that is not valid UTF-8 is treated like one that cannot be parsed: an
+  error (exit 2), or only counted if it does not look like a server
+  configuration. It is still read as Latin-1, so that the rules run. Before,
+  nothing said so.
+- JSON nested deeper than 256 levels is an error (exit 2), on every Python
+  version and in a folder scan too. Before, the result depended on the version.
+- In a folder, a file in UTF-16 that holds one of the relevant keys is an error.
+  Before, the keys were not recognised and the file was only counted.
 
 ## Changes in 0.4.0
 

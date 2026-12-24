@@ -1,17 +1,17 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcptoolcheck"
-version = "0.3.0"
+version = "0.4.0"
 description = "Static linter for MCP tool-descriptor files (tools/list snapshots, server-side manifests, generic tool-advertise JSON) - flags twelve shape defects that enable approval-view fidelity gaps and silent descriptor drift."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 keywords = ["mcp", "tool-descriptor", "linter", "unicode", "approval", "metadata", "supply-chain"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",

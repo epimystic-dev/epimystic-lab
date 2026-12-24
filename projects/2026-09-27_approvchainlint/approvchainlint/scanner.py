@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Iterable, List, Sequence, Tuple
 
-from .parse import load_json, read_text
+from .parse import load_json, read_text_checked
 from .rules import run_all
 from .types import Finding, Options, ScanResult
 
@@ -72,16 +72,19 @@ def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
             return findings, [
                 f"{path}: larger than --max-bytes {options.max_bytes}; not scanned"
             ]
-        text = read_text(path, options.max_bytes)
+        text, bad_byte = read_text_checked(path, options.max_bytes)
     except OSError as exc:
         return findings, [f"{path}: cannot read: {exc}"]
 
+    if bad_byte is not None:
+        errors.append(f"{path}: not valid UTF-8 (byte {bad_byte})")
     doc, err = load_json(text)
     if err is not None:
-        return findings, [f"{path}: {err}"]
+        errors.append(f"{path}: {err}")
+        return findings, errors
 
-    findings.extend(run_all(doc, text, path, options))
-    return findings, errors
+    findings, rule_errors = run_all(doc, text, path, options)
+    return findings, errors + rule_errors
 
 
 def scan_paths(paths: Sequence[str], options: Options) -> ScanResult:

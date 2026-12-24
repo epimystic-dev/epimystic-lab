@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import fnmatch
 import os
-from typing import Iterable, List, Sequence, Tuple
+import sys
+from typing import Iterable, List, Optional, Sequence, Tuple
 
-from .parse import load_json, read_text
+from .parse import decode_checked, load_json, read_text_checked
 from .rules import run_all
 from .types import Finding, Options, ScanResult, Severity
 
@@ -15,6 +16,10 @@ DEFAULT_GLOBS: Tuple[str, ...] = (
     "package.json",
     "**/package.json",
 )
+
+# The path that stands for standard input, and its name in the report.
+STDIN_PATH = "-"
+STDIN_NAME = "<stdin>"
 
 
 def _matches_any(name: str, patterns: Sequence[str]) -> bool:
@@ -35,13 +40,19 @@ def discover_counted(paths: Iterable[str], globs: Sequence[str],
 
     A path that is a file is kept verbatim if it matches any glob (or if
     globs is empty). A path that is a directory is walked; each file
-    inside is checked against globs. The result is bounded by max_files;
-    the second value is the number of files that matched.
+    inside is checked against globs. The path "-" is standard input and is
+    always kept. The result is bounded by max_files; the second value is
+    the number of files that matched.
     """
     out: List[str] = []
     seen = set()
     active_globs = tuple(globs) if globs else DEFAULT_GLOBS
     for p in paths:
+        if p == STDIN_PATH:
+            if p not in seen:
+                seen.add(p)
+                out.append(p)
+            continue
         if not os.path.exists(p):
             continue
         if os.path.isfile(p):
@@ -70,24 +81,52 @@ def discover(paths: Iterable[str], globs: Sequence[str], max_files: int) -> List
     return discover_counted(paths, globs, max_files)[0]
 
 
-def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
-    """Scan one file. Returns (findings, errors)."""
-    findings: List[Finding] = []
-    errors: List[str] = []
-    try:
-        if os.path.getsize(path) > options.max_bytes:
-            return findings, [
-                f"{path}: larger than --max-bytes {options.max_bytes}; not scanned"
-            ]
-        text = read_text(path, options.max_bytes)
-    except OSError as exc:
-        return findings, [f"{path}: cannot read: {exc}"]
+def scan_text(text: str, path: str, options: Options) -> Tuple[List[Finding], List[str]]:
+    """Scan the text of one package.json. Returns (findings, errors).
 
+    path is only the name used in the report; nothing is opened.
+    """
     doc, err = load_json(text)
     if err is not None:
-        return findings, [f"{path}: {err}"]
+        return [], [f"{path}: {err}"]
+    return run_all(doc, text, path, options)
 
-    findings.extend(run_all(doc, text, path, options))
+
+def scan_file(path: str, options: Options) -> Tuple[List[Finding], List[str]]:
+    """Scan one file, or standard input for "-". Returns (findings, errors)."""
+    if path == STDIN_PATH:
+        return _scan_stdin(options)
+    try:
+        if os.path.getsize(path) > options.max_bytes:
+            return [], [_too_large(path, options)]
+        text, bad_byte = read_text_checked(path, options.max_bytes)
+    except OSError as exc:
+        return [], [f"{path}: cannot read: {exc}"]
+    return _scan_decoded(text, bad_byte, path, options)
+
+
+def _scan_stdin(options: Options) -> Tuple[List[Finding], List[str]]:
+    try:
+        if sys.stdin is None:
+            raise OSError("standard input is closed")
+        raw = sys.stdin.buffer.read(options.max_bytes + 1)
+    except OSError as exc:
+        return [], [f"{STDIN_NAME}: cannot read: {exc}"]
+    if len(raw) > options.max_bytes:
+        return [], [_too_large(STDIN_NAME, options)]
+    text, bad_byte = decode_checked(raw)
+    return _scan_decoded(text, bad_byte, STDIN_NAME, options)
+
+
+def _too_large(path: str, options: Options) -> str:
+    return f"{path}: larger than --max-bytes {options.max_bytes}; not scanned"
+
+
+def _scan_decoded(text: str, bad_byte: Optional[int], path: str,
+                  options: Options) -> Tuple[List[Finding], List[str]]:
+    findings, errors = scan_text(text, path, options)
+    if bad_byte is not None:
+        errors.insert(0, f"{path}: not valid UTF-8 (byte {bad_byte})")
     return findings, errors
 
 
@@ -95,7 +134,8 @@ def scan_paths(paths: Sequence[str], globs: Sequence[str], options: Options) -> 
     files, matched = discover_counted(paths, globs, options.max_files)
     all_findings: List[Finding] = []
     all_errors: List[str] = [
-        f"path does not exist: {p}" for p in paths if not os.path.exists(p)
+        f"path does not exist: {p}" for p in paths
+        if p != STDIN_PATH and not os.path.exists(p)
     ]
     incomplete: List[str] = []
     if matched > len(files):

@@ -5,15 +5,23 @@ keys) are assembled at runtime from sub-16-character parts so that no
 verbatim secret literal appears in the source tree; the publish gate
 scans for whole-secret shapes and a false positive there blocks the
 project.
+
+The weak package.json is rendered in memory by examples/render_weak.py and
+is never written to disk: virus scanners take it for real malware and
+delete the file, wherever it lies. The same goes for any hook that pipes a
+download into a shell. A test that needs a weak file on disk uses a harmless
+defect, for example the dependency version "*".
 """
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
 import tempfile
 from typing import Any, Dict, Sequence, Tuple
+from unittest import mock
 
 from pjhookcheck.cli import main as cli_main
 from pjhookcheck.parse import load_json
@@ -22,18 +30,17 @@ from pjhookcheck.types import Options
 
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
+EXAMPLES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "examples")
+RENDER_WEAK = os.path.join(EXAMPLES, "render_weak.py")
 
-# Route tempdirs to a project-local directory rather than the user Temp
-# folder. Several fixtures deliberately contain a `curl | sh`-shape string,
-# which is a well-known indicator-of-compromise pattern; an endpoint scanner
-# watching the user profile's Temp folder can quarantine the file mid-write
-# and make those tests flake. Writing under the checkout keeps the fixtures
-# where the developer already trusts the tree. The directory is disposable
-# and is git-ignored.
-_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-_LOCAL_TMP = os.path.join(_PROJECT_ROOT, ".pytest_tmp")
-os.makedirs(_LOCAL_TMP, exist_ok=True)
-tempfile.tempdir = _LOCAL_TMP
+
+def weak_package() -> str:
+    """The text of the weak example, rendered in memory."""
+    spec = importlib.util.spec_from_file_location("render_weak", RENDER_WEAK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.render()
 
 
 def make_hs_token() -> str:
@@ -47,7 +54,10 @@ def scan_string(content: str, path: str = "in-memory.json",
     doc, err = load_json(content)
     if err is not None:
         return err, []
-    return None, run_all(doc, content, path, options)
+    findings, errors = run_all(doc, content, path, options)
+    if errors:
+        raise AssertionError(errors)
+    return None, findings
 
 
 def scan_dict(obj: Dict[str, Any], path: str = "in-memory.json",
@@ -64,11 +74,12 @@ def write_temp(content: str, name: str = "package.json") -> Tuple[str, str]:
     return d, p
 
 
-def run_cli(argv: Sequence[str]) -> Tuple[int, str, str]:
+def run_cli(argv: Sequence[str], stdin: bytes = b"") -> Tuple[int, str, str]:
     """Invoke the CLI in-process. Returns (rc, stdout, stderr)."""
     out = io.StringIO()
     err = io.StringIO()
-    rc = cli_main(list(argv), stdout=out, stderr=err)
+    with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(stdin))):
+        rc = cli_main(list(argv), stdout=out, stderr=err)
     return rc, out.getvalue(), err.getvalue()
 
 

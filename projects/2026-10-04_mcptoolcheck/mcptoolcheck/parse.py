@@ -25,13 +25,44 @@ from __future__ import annotations
 import json
 from typing import Any, List, Optional, Tuple
 
+from . import _jsonguard
 
-def load_json(content: str) -> Tuple[Optional[Any], Optional[str]]:
-    """Parse JSON text. Returns (doc, error-message)."""
+BOM = "\ufeff"
+
+
+# json.loads() can run out of stack below the limit too, when its caller has
+# used most of it.
+_TOO_DEEP = (
+    f"nesting deeper than {_jsonguard.MAX_DEPTH} levels, "
+    "or than this Python can read"
+)
+
+
+def _parse_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
+    """json.loads() that reports bad input as (None, error)."""
     try:
-        return json.loads(content), None
+        _jsonguard.check_depth(text)
+    except json.JSONDecodeError as e:
+        return None, f"{e.msg} at line {e.lineno} column {e.colno}"
+    try:
+        return json.loads(text), None
     except json.JSONDecodeError as e:
         return None, f"invalid JSON at line {e.lineno} column {e.colno}: {e.msg}"
+    except RecursionError:
+        return None, _TOO_DEEP
+    except ValueError as e:
+        # For example an integer with more digits than Python converts.
+        return None, f"invalid JSON: {e}"
+
+
+def load_json(content: str) -> Tuple[Optional[Any], Optional[str]]:
+    """Parse JSON text. Returns (doc, error-message).
+
+    One leading byte-order mark is dropped, as RFC 8259 allows.
+    """
+    if content.startswith(BOM):
+        content = content[len(BOM):]
+    return _parse_json(content)
 
 
 def _looks_like_tool(d: dict) -> bool:

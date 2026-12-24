@@ -48,6 +48,24 @@ class TestRegistry(unittest.TestCase):
             self.assertTrue(callable(r.check_fn))
 
 
+class TestNamesThatAreNotStrings(unittest.TestCase):
+
+    NAMES = (7, 1.5, True, ["a"], {"a": 1}, None)
+
+    def test_credential(self):
+        for name in self.NAMES:
+            for extra in ({"scope": "*"}, {}):
+                with self.subTest(name=name, extra=extra):
+                    obj = {"credentials": [dict(extra, name=name, type="bearer")]}
+                    self.assertEqual([f.rule_id for f in _run(obj)], ["DEL-001", "DEL-007"])
+
+    def test_tool(self):
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                obj = {"tools": [{"name": name, "permitted_agents": "*"}]}
+                self.assertEqual([f.rule_id for f in _run(obj)], ["DEL-002", "DEL-006"])
+
+
 class TestDEL001UnboundedScope(unittest.TestCase):
 
     def test_star_scope_fires(self):

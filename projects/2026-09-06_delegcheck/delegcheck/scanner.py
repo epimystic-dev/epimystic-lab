@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
 
-from .parse import load_json, load_jsonl, strip_bom
+from .parse import is_too_deep, load_json, load_jsonl, strip_bom
 from .rules import run_rules
 from .types import Finding, ScanResult
 
@@ -25,16 +25,23 @@ _RELEVANT_KEY_RE = re.compile('"(?:' + "|".join(_RELEVANT_KEYS) + r')"\s*:')
 
 
 def _read_capped(path: str, max_bytes: int):
-    """Return (text, oversize). At most max_bytes bytes are decoded."""
+    """Return (text, oversize, bad_byte). At most max_bytes bytes are decoded.
+
+    A file that is not valid UTF-8 is read as Latin-1, so that the rules
+    still run; bad_byte is then the offset of the first byte that is not
+    valid, otherwise None.
+    """
+    bad_byte = None
     with open(path, "rb") as f:
         raw = f.read(max_bytes + 1)
     oversize = len(raw) > max_bytes
     raw = raw[:max_bytes]
     try:
         text = raw.decode("utf-8")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as e:
+        bad_byte = e.start
         text = raw.decode("latin-1")
-    return strip_bom(text), oversize
+    return strip_bom(text), oversize, bad_byte
 
 
 def read_text(path: str, max_bytes: int = DEFAULT_MAX_BYTES) -> str:
@@ -86,9 +93,13 @@ def _bad_lines_message(bad_lines) -> str:
 
 
 def _scan(path: str, disabled, max_bytes: int):
-    """Scan a single file. Returns (findings, error_or_None, text_or_None)."""
+    """Scan a single file. Returns (findings, error_or_None, text_or_None).
+
+    The text is there to judge whether an error matters. It is None if the
+    error counts whatever the file holds.
+    """
     try:
-        text, oversize = _read_capped(path, max_bytes)
+        text, oversize, bad_byte = _read_capped(path, max_bytes)
     except OSError as e:
         return [], "read-error: " + path + ": " + str(e), None
     if oversize:
@@ -96,21 +107,36 @@ def _scan(path: str, disabled, max_bytes: int):
             "read-error: " + path + ": larger than --max-bytes "
             + str(max_bytes) + "; not scanned"
         ), text
+    findings: List[Finding] = []
+    problems: List[str] = []
+    too_deep = False
+    if bad_byte is not None:
+        problems.append("not valid UTF-8 (byte " + str(bad_byte) + ")")
     if path.lower().endswith(".jsonl"):
-        findings: List[Finding] = []
         records, bad_lines = load_jsonl(text)
         for lineno, obj in records:
             per = run_rules(obj, text, path, disabled=disabled)
             for f in per:
                 findings.append(replace(f, line=lineno))
         if bad_lines:
-            return findings, "parse-error: " + path + ": " + _bad_lines_message(bad_lines), text
-        return findings, None, text
-    parsed, err = load_json(text)
-    if err is not None:
-        return [], "parse-error: " + path + ": " + err, text
-    # The rules get the original text, so their line numbers fit the file.
-    return run_rules(parsed, text, path, disabled=disabled), None, text
+            problems.append(_bad_lines_message(bad_lines))
+            too_deep = any(is_too_deep(reason) for _lineno, reason in bad_lines)
+    else:
+        parsed, err = load_json(text)
+        if err is None:
+            # The rules get the original text, so their line numbers fit the file.
+            findings.extend(run_rules(parsed, text, path, disabled=disabled))
+        else:
+            problems.append(err)
+            too_deep = is_too_deep(err)
+    if problems:
+        # The nesting limit refuses files that Python could read, and ordinary
+        # test data is not nested that deep, so such a file is never "only
+        # counted".
+        if too_deep:
+            text = None
+        return findings, "parse-error: " + path + ": " + "; ".join(problems), text
+    return findings, None, text
 
 
 def scan_file(path: str, disabled=frozenset(), max_bytes: int = DEFAULT_MAX_BYTES):
@@ -123,7 +149,8 @@ def _is_relevant(root: str, path: str, text) -> bool:
     """True if a file that could not be checked must count as an error."""
     if text is None or os.path.isfile(root):
         return True
-    return _RELEVANT_KEY_RE.search(text) is not None
+    # Text in UTF-16 has a NUL beside every ASCII character of a key.
+    return _RELEVANT_KEY_RE.search(text.replace("\0", "")) is not None
 
 
 def scan_path(root: str, globs: Sequence[str] = DEFAULT_GLOBS, disabled=frozenset(),

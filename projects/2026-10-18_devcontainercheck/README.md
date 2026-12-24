@@ -81,6 +81,8 @@ The exit code reflects the verdict:
 | `unhealthy`       | 2  | Any HIGH, which includes `DC-000`: a path that does not exist, or a file that cannot be read or parsed. |
 | `unknown`         | 1 (`2` under `--strict`) | No files scanned. |
 
+An internal error exits with 2 and one line on stderr, as does a usage error.
+
 ## File shapes accepted
 
 - Plain JSON `.devcontainer/devcontainer.json`.
@@ -91,6 +93,10 @@ The exit code reflects the verdict:
   `.devcontainer/devcontainer.json` location and the multi-config
   `.devcontainer/<name>.devcontainer.json` form.
 
+The file has to be UTF-8, with or without a byte-order mark, and nested no deeper
+than 256 levels. Anything else is a HIGH finding `DC-000`, like any file that cannot
+be read or parsed.
+
 ## Rules
 
 5 HIGH / 5 MEDIUM / 2 INFO. INFO is suppressed unless `--include-info`
@@ -98,6 +104,7 @@ or `--strict` is passed.
 
 | ID       | Severity | What it flags |
 |---       |---       |---            |
+| DC-000   | HIGH     | The path does not exist, or the file could not be read or parsed. No rule has checked it, so this id cannot be disabled. |
 | DC-001   | HIGH     | Lifecycle command pipes a network fetch (curl / wget / Invoke-WebRequest) into a shell interpreter. Runs whatever bytes the server returns on every container create or attach. |
 | DC-002   | HIGH     | Lifecycle command installs from a VCS URL (`pip install git+`, `git clone`) without an `@<40-hex-SHA>` commit pin. Mutable supply-chain source. |
 | DC-003   | HIGH     | `features` entry references an OCI image / Git URL / HTTP tarball without an `@sha256:<digest>` or `@<40-hex-git-SHA>` pin. |
@@ -159,6 +166,18 @@ devcontainercheck: unhealthy; files=1 findings=5
 ```
 
 The healthy sibling (`examples/healthy_devcontainer.json`) exits 0.
+
+## Changes in 0.3.0
+
+- A crash exits with 2 and one line on stderr. Before, it ended with a traceback
+  and exit 1, the code for MEDIUM findings only.
+- A file that is not valid UTF-8 is a HIGH finding `DC-000` (exit 2), and the other
+  files are still read. Before, the run ended with a traceback and exit 1.
+- JSON nested deeper than 256 levels is a HIGH finding `DC-000`, on every Python
+  version. Before, the run could end with a traceback and exit 1. The same goes
+  for a number with more digits than Python converts.
+- One leading byte-order mark is accepted. Before, such a file was rejected as
+  invalid JSON.
 
 ## Changes in 0.2.0
 

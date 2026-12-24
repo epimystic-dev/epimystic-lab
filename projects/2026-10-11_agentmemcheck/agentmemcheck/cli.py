@@ -85,7 +85,7 @@ def _parse_argv(argv: Sequence[str]) -> argparse.Namespace:
     return p.parse_args(list(argv))
 
 
-def main(
+def _main(
     argv: Optional[Sequence[str]] = None,
     stdout: Optional[TextIO] = None,
     stderr: Optional[TextIO] = None,
@@ -130,6 +130,16 @@ def main(
         else:
             write_text(result, stdout)
     return rc
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("agentmemcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2
 
 
 __all__ = ["main"]

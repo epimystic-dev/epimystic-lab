@@ -1,0 +1,154 @@
+"""Damaged or hostile input is reported with exit code 2, never as a traceback."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from mcptoolcheck.cli import main
+
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXAMPLES = os.path.join(PROJECT_ROOT, "examples")
+NAME = "tools.json"
+# One finding of rule MTC-006. The word in the note takes the byte under test.
+WEAK = '{"tools": [{"name": "x", "description": "Reads one caf\u00e9 file."}]}'
+TOO_DEEP = "nesting deeper than 256 levels"
+
+
+def run(*args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = main(list(args))
+    return rc, out.getvalue(), err.getvalue()
+
+
+def run_json(*args):
+    rc, out, _err = run("--json", *args)
+    return rc, json.loads(out)
+
+
+def arrays(levels):
+    return "[" * levels + "]" * levels
+
+
+def objects(levels):
+    return '{"a":' * levels + "1" + "}" * levels
+
+
+class TreeTestCase(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="mcptoolcheck-unreadable-")
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def write(self, name, data):
+        path = os.path.join(self.dir, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return path
+
+    def assert_unreadable(self, path, message):
+        rc, doc = run_json(path)
+        self.assertEqual((rc, doc["verdict"]), (2, "unhealthy"))
+        self.assertEqual([(f["rule_id"], f["severity"]) for f in doc["findings"]],
+                         [("MTC-000", "HIGH")])
+        self.assertIn(message, doc["findings"][0]["message"])
+
+
+class NestingTests(TreeTestCase):
+    def test_256_levels_are_read(self):
+        for text in (arrays(256), objects(256)):
+            with self.subTest(text=text[:6]):
+                rc, doc = run_json(self.write(NAME, text))
+                self.assertEqual((rc, doc["verdict"]), (0, "healthy"))
+
+    def test_257_levels_are_refused(self):
+        self.assert_unreadable(self.write(NAME, arrays(257)),
+                               TOO_DEEP + " at line 1 column 257")
+        self.assert_unreadable(self.write(NAME, "\n" + objects(257)),
+                               TOO_DEEP + " at line 2 column 1281")
+
+    def test_brackets_that_are_text_do_not_count(self):
+        for text in ('{"a": "' + "[" * 300 + '"}',
+                     '{"a": "\\"' + "{" * 300 + '"}'):
+            with self.subTest(text=text[:12]):
+                self.assertEqual(run(self.write(NAME, text))[0], 0)
+
+    def test_a_parser_that_runs_out_of_stack(self):
+        path = self.write(NAME, "{}")
+        with mock.patch("json.loads", side_effect=RecursionError("x")):
+            rc, out, err = run(path)
+        self.assertEqual(rc, 2)
+        self.assertIn(TOO_DEEP, out + err)
+
+    def test_a_value_that_python_refuses_to_convert(self):
+        # An integer with thousands of digits, on a Python that limits them.
+        path = self.write(NAME, "{}")
+        with mock.patch("json.loads", side_effect=ValueError("too many digits")):
+            rc, out, err = run(path)
+        self.assertEqual(rc, 2)
+        self.assertIn("too many digits", out + err)
+
+
+class EncodingTests(TreeTestCase):
+    def test_a_byte_that_is_not_utf_8(self):
+        path = self.write(NAME, WEAK.encode("latin-1"))
+        self.assert_unreadable(path, "cannot read file: 'utf-8' codec can't decode byte 0xe9")
+
+    def test_utf_16(self):
+        path = self.write(NAME, WEAK.encode("utf-16"))
+        self.assert_unreadable(path, "cannot read file: ")
+
+    def test_the_other_files_of_a_folder_are_still_read(self):
+        self.write("a/" + NAME, WEAK.encode("latin-1"))
+        self.write("b/" + NAME, WEAK)
+        rc, doc = run_json(self.dir)
+        self.assertEqual(rc, 2)
+        found = {(os.path.basename(os.path.dirname(f["path"])), f["rule_id"])
+                 for f in doc["findings"]}
+        self.assertIn(("a", "MTC-000"), found)
+        self.assertIn(("b", "MTC-006"), found)
+
+
+class ByteOrderMarkTests(TreeTestCase):
+    def test_one_byte_order_mark_is_dropped(self):
+        with open(os.path.join(EXAMPLES, "healthy_tooldesc.json"), "rb") as f:
+            data = f.read()
+        path = self.write(NAME, b"\xef\xbb\xbf" + data)
+        rc, doc = run_json(path)
+        self.assertEqual((rc, doc["verdict"], doc["findings"]), (0, "healthy", []))
+        self.assert_unreadable(self.write(NAME, b"\xef\xbb\xbf" * 2 + data), "invalid JSON")
+
+    def test_the_mark_inside_a_value_is_still_a_hidden_character(self):
+        path = self.write(NAME, "\uFEFF" + WEAK.replace("caf\u00e9", "caf\uFEFFe"))
+        _rc, doc = run_json(path)
+        self.assertIn("MTC-003", [f["rule_id"] for f in doc["findings"]])
+
+
+class CommandLineTests(TreeTestCase):
+    def test_no_traceback(self):
+        env = dict(os.environ, PYTHONPATH=PROJECT_ROOT)
+        cases = {
+            "latin-1": WEAK.encode("latin-1"),
+            "utf-16": WEAK.encode("utf-16"),
+            "deep": arrays(20000).encode("ascii"),
+        }
+        for label, data in cases.items():
+            with self.subTest(case=label):
+                p = subprocess.run([sys.executable, "-m", "mcptoolcheck", self.write(NAME, data)],
+                                   capture_output=True, text=True, env=env, timeout=60)
+                self.assertEqual(p.returncode, 2)
+                self.assertNotIn("Traceback", p.stdout + p.stderr)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

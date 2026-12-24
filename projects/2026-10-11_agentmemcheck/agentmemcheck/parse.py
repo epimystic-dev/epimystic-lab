@@ -29,6 +29,10 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import _jsonguard
+
+
+BOM = "\ufeff"
 
 WRAPPER_KEYS = ("memories", "records", "entries", "facts", "history", "items")
 
@@ -46,20 +50,48 @@ REASONING_KEYS = ("reasoning", "rationale", "why", "chain_of_thought",
 ID_KEYS = ("id", "memory_id", "record_id", "key", "uid", "uuid")
 
 
+# json.loads() can run out of stack below the limit too, when its caller has
+# used most of it.
+_TOO_DEEP = (
+    f"nesting deeper than {_jsonguard.MAX_DEPTH} levels, "
+    "or than this Python can read"
+)
+
+
+def _parse_json(text: str) -> Tuple[Optional[Any], Optional[str]]:
+    """json.loads() that reports bad input as (None, error)."""
+    try:
+        _jsonguard.check_depth(text)
+    except json.JSONDecodeError as e:
+        return None, f"{e.msg} at line {e.lineno} column {e.colno}"
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError as e:
+        return None, f"invalid JSON at line {e.lineno} column {e.colno}: {e.msg}"
+    except RecursionError:
+        return None, _TOO_DEEP
+    except ValueError as e:
+        # For example an integer with more digits than Python converts.
+        return None, f"invalid JSON: {e}"
+
+
 def load_text(content: str, path: str) -> Tuple[
     Optional[Any], Dict[str, Any], List[Tuple[str, dict]], Optional[str]
 ]:
     """Parse memory-store text.
 
     Returns (doc, store_meta, entries, error). On error ``entries`` is
-    empty; on success ``error`` is None.
+    empty; on success ``error`` is None. One leading byte-order mark is
+    dropped, as RFC 8259 allows.
     """
+    if content.startswith(BOM):
+        content = content[len(BOM):]
     # JSONL detection: multiple lines where each non-blank line parses
     # as a JSON object. A single-object input parses as JSON directly;
     # a multi-line array also parses as JSON directly. We only treat as
     # JSONL when the entire content fails whole-JSON parsing AND each
     # non-blank line parses as a JSON object.
-    doc, whole_err = _try_load_whole(content)
+    doc, whole_err = _parse_json(content)
     if whole_err is None:
         store_meta = _store_meta(doc)
         entries = _extract_entries(doc)
@@ -70,16 +102,6 @@ def load_text(content: str, path: str) -> Tuple[
         return None, {}, jsonl_entries, None
 
     return None, {}, [], whole_err
-
-
-def _try_load_whole(content: str) -> Tuple[Optional[Any], Optional[str]]:
-    try:
-        return json.loads(content), None
-    except json.JSONDecodeError as e:
-        return None, (
-            "invalid JSON at line " + str(e.lineno) + " column "
-            + str(e.colno) + ": " + e.msg
-        )
 
 
 def _try_load_jsonl(content: str) -> Tuple[
@@ -94,13 +116,9 @@ def _try_load_jsonl(content: str) -> Tuple[
         if not line:
             continue
         any_line = True
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError as e:
-            return [], (
-                "invalid JSON on line " + str(i + 1) + " column "
-                + str(e.colno) + ": " + e.msg
-            )
+        obj, err = _parse_json(line)
+        if err is not None:
+            return [], "line " + str(i + 1) + ": " + err
         if not isinstance(obj, dict):
             return [], (
                 "line " + str(i + 1) + " is not a JSON object"

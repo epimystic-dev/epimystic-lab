@@ -25,7 +25,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "paths", nargs="*",
         help="One or more .json files or directories. "
-             "Directories are walked for package.json.",
+             "Directories are walked for package.json. "
+             "- reads one package.json from standard input.",
     )
     p.add_argument("--json", action="store_true",
                    help="Emit the structured report on stdout instead of text.")
@@ -56,9 +57,9 @@ def _list_rules(out: TextIO) -> int:
     return 0
 
 
-def main(argv: Optional[Sequence[str]] = None,
-         stdout: Optional[TextIO] = None,
-         stderr: Optional[TextIO] = None) -> int:
+def _main(argv: Optional[Sequence[str]] = None,
+          stdout: Optional[TextIO] = None,
+          stderr: Optional[TextIO] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     out = stdout if stdout is not None else sys.stdout
@@ -99,3 +100,13 @@ def main(argv: Optional[Sequence[str]] = None,
         render_text(result, verdict, options, out, err)
 
     return exit_code(verdict)
+
+
+def main(*args, **kwargs) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(*args, **kwargs)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        sys.stderr.write("pjhookcheck: internal error: %s: %s\n" % (type(exc).__name__, text))
+        return 2

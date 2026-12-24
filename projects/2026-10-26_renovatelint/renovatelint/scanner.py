@@ -68,7 +68,7 @@ def scan_text(content: str, path: str, options: Options) -> ScanResult:
                 message=err,
                 pointer="<root>",
                 path=path,
-                hint="file is not valid JSON / JSONC",
+                hint="file could not be read as JSON / JSONC",
             )],
             files_scanned=1,
             verdict=Verdict.UNHEALTHY,
